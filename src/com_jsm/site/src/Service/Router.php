@@ -18,6 +18,7 @@ use Joomla\CMS\Component\Router\Rules\NomenuRules;
 use Joomla\CMS\Component\Router\Rules\StandardRules;
 use Joomla\CMS\Menu\AbstractMenu;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 
 // phpcs:disable PSR1.Files.SideEffects
 \defined('_JEXEC') or die;
@@ -25,11 +26,11 @@ use Joomla\Database\DatabaseInterface;
 
 /**
  * SEF router. Constructor signature fixed by Joomla\CMS\Component\Router\RouterFactory::createRouter().
- * Later phases register their views here (plans, plan, checkout, ...).
+ * Later phases register their views here (checkout, ...).
  */
 class Router extends RouterView
 {
-    /** Kept for slug/alias lookups of plan and category routes added in later phases. */
+    /** Kept for category routes added in later phases. */
     protected ?CategoryFactoryInterface $categoryFactory;
 
     protected ?DatabaseInterface $db;
@@ -40,11 +41,64 @@ class Router extends RouterView
         $this->db              = $db;
 
         $this->registerView(new RouterViewConfiguration('member'));
+        $this->registerView(new RouterViewConfiguration('profile'));
+
+        $plans = new RouterViewConfiguration('plans');
+        $this->registerView($plans);
+        $this->registerView((new RouterViewConfiguration('plan'))->setKey('id')->setParent($plans));
 
         parent::__construct($app, $menu);
 
         $this->attachRule(new MenuRules($this));
         $this->attachRule(new StandardRules($this));
         $this->attachRule(new NomenuRules($this));
+    }
+
+    /**
+     * @param string|int          $id    plan id, optionally "id:alias"
+     * @param array<string,mixed> $query
+     * @return array<int,string>
+     */
+    public function getPlanSegment($id, $query): array
+    {
+        $id = (string) $id;
+
+        if (!str_contains($id, ':')) {
+            $planId = (int) $id;
+            $alias  = $this->lookupAlias($planId);
+            $id     = $planId . ($alias !== '' ? ':' . $alias : '');
+        }
+
+        [$planId] = explode(':', $id, 2);
+
+        return [(int) $planId => $id];
+    }
+
+    /**
+     * Segments look like "12-gold-monthly"; the numeric prefix is authoritative.
+     *
+     * @param string              $segment
+     * @param array<string,mixed> $query
+     */
+    public function getPlanId($segment, $query): int|false
+    {
+        $id = (int) $segment;
+
+        return $id > 0 ? $id : false;
+    }
+
+    private function lookupAlias(int $planId): string
+    {
+        if ($this->db === null || $planId <= 0) {
+            return '';
+        }
+
+        return (string) $this->db->setQuery(
+            $this->db->createQuery()
+                ->select($this->db->quoteName('alias'))
+                ->from($this->db->quoteName('#__jsm_plans'))
+                ->where($this->db->quoteName('id') . ' = :id')
+                ->bind(':id', $planId, ParameterType::INTEGER)
+        )->loadResult();
     }
 }

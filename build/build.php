@@ -14,7 +14,7 @@ $tmp  = $dist . '/tmp';
 $version = (string) simplexml_load_file($src . '/pkg_jsm.xml')->version;
 
 /** Extensions in the package: directory under src/ => zip name. Extended per phase. */
-$extensions = ['com_jsm' => 'com_jsm.zip'];
+$extensions = ['com_jsm' => 'com_jsm.zip', 'plg_system_jsm' => 'plg_system_jsm.zip'];
 
 function zipDir(string $dir, string $zipPath): void
 {

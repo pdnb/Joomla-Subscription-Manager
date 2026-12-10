@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fields name="filter">
+		<field name="search" type="text" inputmode="search" label="COM_JSM_FILTER_SEARCH_PLANS" description="COM_JSM_FILTER_SEARCH_PLANS_DESC" hint="JSEARCH_FILTER" />
+		<field name="state" type="status" label="JSTATUS" class="js-select-submit-on-change" optionsFilter="*,0,1,2,-2">
+			<option value="">JOPTION_SELECT_PUBLISHED</option>
+		</field>
+		<field name="plan_type" type="list" label="COM_JSM_FIELD_PLAN_TYPE" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_PLAN_TYPE</option>
+			<option value="free">COM_JSM_PLAN_TYPE_FREE</option>
+			<option value="one_time">COM_JSM_PLAN_TYPE_ONE_TIME</option>
+			<option value="monthly">COM_JSM_PLAN_TYPE_MONTHLY</option>
+			<option value="quarterly">COM_JSM_PLAN_TYPE_QUARTERLY</option>
+			<option value="semi_annual">COM_JSM_PLAN_TYPE_SEMI_ANNUAL</option>
+			<option value="annual">COM_JSM_PLAN_TYPE_ANNUAL</option>
+			<option value="lifetime">COM_JSM_PLAN_TYPE_LIFETIME</option>
+			<option value="custom">COM_JSM_PLAN_TYPE_CUSTOM</option>
+		</field>
+		<field name="category_id" type="category" label="JCATEGORY" extension="com_jsm" published="0,1,2" class="js-select-submit-on-change">
+			<option value="">JOPTION_SELECT_CATEGORY</option>
+		</field>
+	</fields>
+	<fields name="list">
+		<field name="fullordering" type="list" label="JGLOBAL_SORT_BY" class="js-select-submit-on-change" default="p.ordering ASC" validate="options">
+			<option value="">JGLOBAL_SORT_BY</option>
+			<option value="p.ordering ASC">JGRID_HEADING_ORDERING_ASC</option>
+			<option value="p.ordering DESC">JGRID_HEADING_ORDERING_DESC</option>
+			<option value="p.state ASC">JSTATUS_ASC</option>
+			<option value="p.state DESC">JSTATUS_DESC</option>
+			<option value="p.title ASC">JGLOBAL_TITLE_ASC</option>
+			<option value="p.title DESC">JGLOBAL_TITLE_DESC</option>
+			<option value="p.price ASC">COM_JSM_SORT_PRICE_ASC</option>
+			<option value="p.price DESC">COM_JSM_SORT_PRICE_DESC</option>
+			<option value="subscriber_count DESC">COM_JSM_SORT_SUBSCRIBERS_DESC</option>
+			<option value="p.id ASC">JGRID_HEADING_ID_ASC</option>
+			<option value="p.id DESC">JGRID_HEADING_ID_DESC</option>
+		</field>
+		<field name="limit" type="limitbox" label="JGLOBAL_LIST_LIMIT" default="25" class="js-select-submit-on-change" />
+	</fields>
+</form>

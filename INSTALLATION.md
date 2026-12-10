@@ -20,12 +20,18 @@ Install the newer `pkg_jsm.zip` over the existing one. `method="upgrade"` keeps 
 `sql/updates/mysql/<version>.sql` newer than the recorded schema version. Check the result in
 **System → Database**.
 
+**1.0.0 → 1.1.0** adds the plan-catalogue index (`1.1.0.sql`) and installs the *System - JSM Subscription
+Manager* plugin, enabled automatically because it is new. On later upgrades the package never re-enables the
+plugin if you disabled it. Verified on a live Joomla 6.0.3 site (see TESTING.md).
+
 ## Uninstall: data is retained
 
 Uninstalling the package removes code, menus and options, but **it does not drop any `#__jsm_*` table**. JSM
 ships no uninstall SQL, so orders, payments, transactions, invoices and audit logs survive. If you reinstall,
 JSM uses the same tables again. Reinstall the same or a newer version than the one that created them:
-Joomla records the schema version of the package you install.
+Joomla records the schema version of the package you install without running the update files, so the
+component's install script repairs known structural differences in retained tables (for example the 1.1.0
+plan-catalogue index).
 
 ### Destructive cleanup (irreversible)
 

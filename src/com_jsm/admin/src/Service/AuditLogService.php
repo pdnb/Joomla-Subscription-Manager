@@ -26,8 +26,11 @@ final class AuditLogService
 
     private const ACTOR_TYPES = [self::ACTOR_USER, self::ACTOR_ADMIN, self::ACTOR_SYSTEM, self::ACTOR_PROVIDER];
 
-    /** Keys whose values are never written to the log. */
-    private const SECRET_KEY_PATTERN = '/(secret|token|password|passwd|api[_-]?key|signature|card|cvv|pan|authorization)/i';
+    /** Long words: redacted wherever they appear in a key (e.g. webhookSecret, access_token). */
+    private const SECRET_SUBSTRINGS = '/(secret|token|password|passwd|apikey|authorization|signature)/i';
+
+    /** Short words: redacted only as a whole key segment, so "company" is not mistaken for "pan". */
+    private const SECRET_SEGMENTS = ['pan', 'card', 'cvv', 'cvc', 'pin', 'key'];
 
     public function __construct(private readonly DatabaseInterface $db, private readonly Clock $clock)
     {
@@ -62,7 +65,7 @@ final class AuditLogService
         $ip      = $ipAddress === null ? null : substr($ipAddress, 0, 45);
         $ua      = $userAgent === null ? null : mb_substr($userAgent, 0, 255);
 
-        $query = $this->db->getQuery(true)
+        $query = $this->db->createQuery()
             ->insert($this->db->quoteName('#__jsm_audit_logs'))
             ->columns($this->db->quoteName([
                 'actor_type', 'actor_id', 'action', 'entity_type', 'entity_id',
@@ -85,6 +88,16 @@ final class AuditLogService
         return (int) $this->db->insertid();
     }
 
+    public static function isSecretKey(string $key): bool
+    {
+        // camelCase -> snake_case, then split into segments.
+        $snake    = strtolower((string) preg_replace('/(?<=[a-z0-9])([A-Z])/', '_$1', $key));
+        $segments = preg_split('/[^a-z0-9]+/', $snake) ?: [];
+
+        return preg_match(self::SECRET_SUBSTRINGS, str_replace(['_', '-'], '', $snake)) === 1
+            || array_intersect($segments, self::SECRET_SEGMENTS) !== [];
+    }
+
     /**
      * @param array<string|int,mixed> $values
      * @return array<string|int,mixed>
@@ -92,7 +105,7 @@ final class AuditLogService
     public static function redact(array $values): array
     {
         foreach ($values as $key => $value) {
-            if (\is_string($key) && preg_match(self::SECRET_KEY_PATTERN, $key)) {
+            if (\is_string($key) && self::isSecretKey($key)) {
                 $values[$key] = '[REDACTED]';
             } elseif (\is_array($value)) {
                 $values[$key] = self::redact($value);

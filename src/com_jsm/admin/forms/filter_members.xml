@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fields name="filter">
+		<field name="search" type="text" inputmode="search" label="COM_JSM_FILTER_SEARCH_MEMBERS" description="COM_JSM_FILTER_SEARCH_MEMBERS_DESC" hint="JSEARCH_FILTER" />
+		<field name="status" type="list" label="JSTATUS" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_MEMBER_STATUS</option>
+			<option value="active">COM_JSM_MEMBER_STATUS_ACTIVE</option>
+			<option value="suspended">COM_JSM_MEMBER_STATUS_SUSPENDED</option>
+			<option value="user_deleted">COM_JSM_MEMBER_STATUS_USER_DELETED</option>
+		</field>
+		<field name="subscription" type="list" label="COM_JSM_FILTER_SUBSCRIPTION" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_SUBSCRIPTION</option>
+			<option value="active">COM_JSM_FILTER_SUBSCRIPTION_ACTIVE</option>
+			<option value="none">COM_JSM_FILTER_SUBSCRIPTION_NONE</option>
+		</field>
+	</fields>
+	<fields name="list">
+		<field name="fullordering" type="list" label="JGLOBAL_SORT_BY" class="js-select-submit-on-change" default="m.id DESC" validate="options">
+			<option value="">JGLOBAL_SORT_BY</option>
+			<option value="u.name ASC">COM_JSM_SORT_NAME_ASC</option>
+			<option value="u.name DESC">COM_JSM_SORT_NAME_DESC</option>
+			<option value="u.email ASC">COM_JSM_SORT_EMAIL_ASC</option>
+			<option value="m.status ASC">JSTATUS_ASC</option>
+			<option value="m.created DESC">COM_JSM_SORT_CREATED_DESC</option>
+			<option value="m.created ASC">COM_JSM_SORT_CREATED_ASC</option>
+			<option value="active_count DESC">COM_JSM_SORT_ACTIVE_SUBS_DESC</option>
+			<option value="m.id ASC">JGRID_HEADING_ID_ASC</option>
+			<option value="m.id DESC">JGRID_HEADING_ID_DESC</option>
+		</field>
+		<field name="limit" type="limitbox" label="JGLOBAL_LIST_LIMIT" default="25" class="js-select-submit-on-change" />
+	</fields>
+</form>

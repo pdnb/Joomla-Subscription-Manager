@@ -12,6 +12,7 @@ use Joomla\CMS\Installer\InstallerAdapter;
 use Joomla\CMS\Installer\InstallerScriptInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Version;
+use Joomla\Database\DatabaseInterface;
 
 return new class () implements InstallerScriptInterface {
     private const MIN_PHP    = '8.3.0';
@@ -60,8 +61,35 @@ return new class () implements InstallerScriptInterface {
         return true;
     }
 
+    /**
+     * Joomla only runs sql/updates/* on an update. A fresh install over tables retained from an
+     * older uninstalled version runs the install SQL (CREATE TABLE IF NOT EXISTS: a no-op for
+     * existing tables) and then records the newest schema version, skipping the update files.
+     * These idempotent repairs bring retained tables up to the current structure in that case.
+     */
+    private const INDEX_REPAIRS = [
+        // [table, index name, ALTER clause] — added in 1.1.0
+        ['#__jsm_plans', 'idx_catalog', 'ADD INDEX `idx_catalog` (`state`, `access`, `language`, `ordering`)'],
+    ];
+
     public function postflight(string $type, InstallerAdapter $adapter): bool
     {
+        if ($type !== 'install' && $type !== 'discover_install') {
+            return true;
+        }
+
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+
+        foreach (self::INDEX_REPAIRS as [$table, $index, $alter]) {
+            $exists = $db->setQuery(
+                'SHOW INDEX FROM ' . $db->quoteName($table) . ' WHERE ' . $db->quoteName('Key_name') . ' = ' . $db->quote($index)
+            )->loadResult();
+
+            if (!$exists) {
+                $db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' ' . $alter)->execute();
+            }
+        }
+
         return true;
     }
 };

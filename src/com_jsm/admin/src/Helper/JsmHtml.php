@@ -30,17 +30,17 @@ final class JsmHtml
         return htmlspecialchars(($negative ? '-' : '') . $grouped . '.' . $frac . ' ' . strtoupper($currency), ENT_QUOTES, 'UTF-8');
     }
 
-    /** Bootstrap badge class for a status value. */
-    public static function statusBadge(string $status): string
+    /** Bootstrap badge for a status value; $label is the already-translated text (defaults to the raw value). */
+    public static function statusBadge(string $status, ?string $label = null): string
     {
         $class = match ($status) {
             'active', 'succeeded', 'paid', 'sent', 'processed', 'charge' => 'bg-success',
             'pending', 'pending_verification', 'grace', 'queued'         => 'bg-warning text-dark',
-            'failed', 'rejected', 'expired', 'chargeback'                => 'bg-danger',
+            'failed', 'rejected', 'expired', 'chargeback', 'suspended'               => 'bg-danger',
             'refunded', 'partially_refunded', 'refund'                   => 'bg-info text-dark',
             default                                                      => 'bg-secondary',
         };
 
-        return '<span class="badge ' . $class . '">' . htmlspecialchars($status, ENT_QUOTES, 'UTF-8') . '</span>';
+        return '<span class="badge ' . $class . '">' . htmlspecialchars($label ?? $status, ENT_QUOTES, 'UTF-8') . '</span>';
     }
 }

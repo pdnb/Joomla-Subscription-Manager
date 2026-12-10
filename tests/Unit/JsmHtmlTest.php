@@ -40,4 +40,15 @@ final class JsmHtmlTest extends TestCase
         self::assertSame('[REDACTED]', $out['nested']['access_token']);
         self::assertSame('ok', $out['nested']['status']);
     }
+
+    public function testRedactionDoesNotHitOrdinaryWords(): void
+    {
+        foreach (['company', 'expansion', 'keyword', 'discard_reason', 'spinner', 'monkey'] as $benign) {
+            self::assertFalse(AuditLogService::isSecretKey($benign), $benign);
+        }
+
+        foreach (['pan', 'card_number', 'cardNumber', 'cvv', 'api_key', 'apiKey', 'private_key', 'clientSecret', 'access_token', 'Authorization', 'x_signature', 'passwd'] as $secret) {
+            self::assertTrue(AuditLogService::isSecretKey($secret), $secret);
+        }
+    }
 }

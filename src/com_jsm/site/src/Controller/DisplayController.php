@@ -20,14 +20,22 @@ class DisplayController extends BaseController
     /** @var string */
     protected $default_view = 'member';
 
+    /** Views without personal data. Only these may ever be served from Joomla's cache. */
+    public const PUBLIC_VIEWS = ['plans', 'plan'];
+
     /**
-     * Member pages are personal: never cache them, whatever the menu/global cache setting says.
+     * Member pages are personal and never cached. Public plan pages are cacheable for guests only
+     * (cache id varies by the safe URL params below).
      *
-     * @param bool  $cachable
+     * @param bool                $cachable
      * @param array<string,mixed> $urlparams
      */
     public function display($cachable = false, $urlparams = []): static
     {
-        return parent::display(false, $urlparams);
+        $view     = $this->input->getCmd('view', $this->default_view);
+        $user     = $this->app->getIdentity();
+        $cachable = \in_array($view, self::PUBLIC_VIEWS, true) && ($user === null || $user->guest);
+
+        return parent::display($cachable, ['id' => 'INT', 'catid' => 'INT', 'Itemid' => 'INT', 'lang' => 'CMD']);
     }
 }

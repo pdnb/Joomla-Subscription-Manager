@@ -26,7 +26,7 @@ final class AuditLogServiceTest extends DatabaseTestCase
         );
 
         $row = self::$db->setQuery(
-            self::$db->getQuery(true)->select('*')->from('#__jsm_audit_logs')->where('id = ' . (int) $id)
+            self::$db->createQuery()->select('*')->from('#__jsm_audit_logs')->where('id = ' . (int) $id)
         )->loadObject();
 
         self::assertSame('payment.approve', $row->action);

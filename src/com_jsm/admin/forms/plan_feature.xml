@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<field name="title" type="text" label="JGLOBAL_TITLE" maxlength="255" />
+	<field name="description" type="text" label="JGLOBAL_DESCRIPTION" maxlength="1000" />
+</form>

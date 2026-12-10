@@ -118,6 +118,39 @@ function httpStatus(string $url): array
     return [$status, $loc, $cache];
 }
 
+/**
+ * GET with redirects followed (max 5). Returns final status, body, URL and the hop list.
+ *
+ * @return array{status:int, body:string, url:string, hops:list<string>}
+ */
+function httpGet(string $base, string $url): array
+{
+    $hops = [];
+
+    for ($i = 0; $i < 5; $i++) {
+        $ctx  = stream_context_create(['http' => ['method' => 'GET', 'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 20]]);
+        $body = (string) @file_get_contents($url, false, $ctx);
+        $headers = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : $http_response_header;
+        $status  = isset($headers[0]) && preg_match('/\s(\d{3})\s?/', $headers[0], $m) ? (int) $m[1] : 0;
+        $hops[]  = $status . ' ' . $url;
+        $loc     = '';
+
+        foreach ($headers as $h) {
+            if (stripos($h, 'Location:') === 0) {
+                $loc = trim(substr($h, 9));
+            }
+        }
+
+        if (!\in_array($status, [301, 302, 303, 307, 308], true) || $loc === '') {
+            return ['status' => $status, 'body' => $body, 'url' => $url, 'hops' => $hops];
+        }
+
+        $url = str_starts_with($loc, 'http') ? $loc : rtrim($base, '/') . '/' . ltrim($loc, '/');
+    }
+
+    return ['status' => 0, 'body' => '', 'url' => $url, 'hops' => $hops];
+}
+
 $cfg = siteConfig($site);
 $p   = $cfg['dbprefix'];
 $db  = new mysqli($cfg['host'], $cfg['user'], $cfg['password'], $cfg['db']);
@@ -127,6 +160,7 @@ $one   = static fn (string $sql) => ($r = $db->query($sql)) && ($row = $r->fetch
 $extId = static fn (string $element) => $one("SELECT extension_id FROM {$p}extensions WHERE element = '" . $db->real_escape_string($element) . "'");
 $jsmTables = static fn (): int => (int) $one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '" . $db->real_escape_string(str_replace('_', '\\_', $p) . 'jsm\\_') . "%'");
 $schema = static fn () => $one("SELECT s.version_id FROM {$p}schemas s JOIN {$p}extensions e USING (extension_id) WHERE e.element = 'com_jsm'");
+$hasIndex = static fn (string $table, string $index): bool => (int) $one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}{$table}' AND INDEX_NAME = '" . $db->real_escape_string($index) . "'") > 0;
 $menus  = static fn (): int => (int) $one("SELECT COUNT(*) FROM {$p}menu WHERE client_id = 1 AND (link LIKE 'index.php?option=com_jsm%' OR link LIKE '%component=com_jsm%' OR link LIKE '%extension=com_jsm%')");
 
 $version = (string) simplexml_load_file($root . '/src/pkg_jsm.xml')->version;
@@ -172,8 +206,10 @@ check($jsmTables() === 18, '18 #__jsm_* tables', (string) $jsmTables());
 check((int) $one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%' AND (ENGINE <> 'InnoDB' OR TABLE_COLLATION NOT LIKE 'utf8mb4%')") === 0, 'all tables InnoDB + utf8mb4');
 check((int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%'") === 20, '20 foreign keys');
 check($schema() === $version, 'schema version recorded', (string) $schema());
-check($menus() === 4, '4 admin menu entries', (string) $menus());
+check($menus() === 6, '6 admin menu entries', (string) $menus());
 check((int) $one("SELECT COUNT(*) FROM {$p}assets WHERE name = 'com_jsm'") === 1, 'ACL asset created');
+check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plg_system_jsm installed and enabled');
+check($hasIndex('jsm_plans', 'idx_catalog'), 'plan catalogue index present');
 
 foreach ([
     'administrator/components/com_jsm/services/provider.php',
@@ -183,6 +219,14 @@ foreach ([
     'components/com_jsm/src/Service/Router.php',
     'components/com_jsm/src/Dispatcher/Dispatcher.php',
     'components/com_jsm/tmpl/member/default.xml',
+    'components/com_jsm/tmpl/plans/default.xml',
+    'components/com_jsm/tmpl/plan/default.xml',
+    'components/com_jsm/tmpl/profile/default.xml',
+    'components/com_jsm/forms/profile.xml',
+    'administrator/components/com_jsm/forms/plan.xml',
+    'administrator/components/com_jsm/forms/filter_members.xml',
+    'plugins/system/jsm/services/provider.php',
+    'plugins/system/jsm/src/Extension/Jsm.php',
     'components/com_jsm/language/th-TH/com_jsm.ini',
     'media/com_jsm/joomla.asset.json',
     'media/com_jsm/css/site.css',
@@ -220,6 +264,39 @@ check(str_contains($next, 'return='), 'login redirect carries a return URL');
 check($status === 404 || $status === 500, 'unknown view is not served', (string) $status);
 
 // ---------------------------------------------------------------------------
+step('HTTP: public plan catalogue and member-only profile');
+$tag     = 'Install Probe ' . bin2hex(random_bytes(3));
+$now     = gmdate('Y-m-d H:i:s');
+$mkPlan  = static function (string $title, int $state, int $access) use ($db, $p, $now): int {
+    $alias = strtolower(preg_replace('/[^a-z0-9]+/i', '-', $title)) . '-' . $state . '-' . $access;
+    $db->query("INSERT INTO {$p}jsm_plans (title, alias, plan_type, price, currency, interval_unit, interval_count, state, access, language, created, modified)
+        VALUES ('" . $db->real_escape_string($title) . "', '" . $db->real_escape_string($alias) . "', 'monthly', 199.00, 'THB', 'month', 1, {$state}, {$access}, '*', '{$now}', '{$now}')");
+
+    return (int) $db->insert_id;
+};
+$pubId     = $mkPlan($tag . ' Public', 1, 1);
+$draftId   = $mkPlan($tag . ' Draft', 0, 1);
+$specialId = $mkPlan($tag . ' Special', 1, 3);
+$db->query("INSERT INTO {$p}jsm_plan_features (plan_id, title, ordering, state) VALUES ({$pubId}, '" . $db->real_escape_string($tag) . " Feature', 1, 1)");
+
+$list = httpGet($url, $url . '/index.php?option=com_jsm&view=plans');
+check($list['status'] === 200, 'plan listing served to guests', implode(' -> ', $list['hops']));
+check(str_contains($list['body'], $tag . ' Public') && str_contains($list['body'], $tag . ' Feature'), 'published public plan and its feature listed');
+check(!str_contains($list['body'], $tag . ' Draft'), 'unpublished plan hidden');
+check(!str_contains($list['body'], $tag . ' Special'), 'plan above guest access level hidden');
+check(str_contains($list['body'], '199.00 THB'), 'price rendered from decimal storage');
+
+$detail = httpGet($url, $url . '/index.php?option=com_jsm&view=plan&id=' . $pubId);
+check($detail['status'] === 200 && str_contains($detail['body'], $tag . ' Public'), 'plan detail page served', implode(' -> ', $detail['hops']));
+check(httpGet($url, $url . '/index.php?option=com_jsm&view=plan&id=' . $draftId)['status'] === 404, 'unpublished plan detail returns 404');
+check(httpGet($url, $url . '/index.php?option=com_jsm&view=plan&id=' . $specialId)['status'] === 404, 'restricted plan detail returns 404 to guests');
+
+$profile = httpGet($url, $url . '/index.php?option=com_jsm&view=profile');
+check(str_contains($profile['url'], 'com_users') || str_contains($profile['url'], 'login'), 'profile page sends guests to login', implode(' -> ', $profile['hops']));
+
+$db->query("DELETE FROM {$p}jsm_plans WHERE id IN ({$pubId}, {$draftId}, {$specialId})");
+
+// ---------------------------------------------------------------------------
 step('Upgrade with a probe migration');
 $marker = 'install-test-' . bin2hex(random_bytes(4));
 $db->query("INSERT INTO {$p}jsm_audit_logs (actor_type, action, entity_type, created) VALUES ('system', '{$marker}', 'install_test', UTC_TIMESTAMP())");
@@ -240,6 +317,8 @@ file_put_contents(
     "ALTER TABLE `#__jsm_audit_logs` ADD INDEX `idx_install_probe` (`entity_type`, `action`);\n"
 );
 
+// An administrator's choice to disable the plugin must survive upgrades.
+$db->query("UPDATE {$p}extensions SET enabled = 0 WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'");
 $probeZip = $work . '/pkg_jsm_probe.zip';
 buildZip($probeRoot . '/src', $probeZip);
 [$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($probeZip));
@@ -247,7 +326,8 @@ check($code === 0, 'upgrade installer reports success', $code === 0 ? '' : $out)
 check($schema() === $probeVersion, 'schema advanced to ' . $probeVersion, (string) $schema());
 check((int) $one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}jsm_audit_logs' AND INDEX_NAME = 'idx_install_probe'") > 0, 'update SQL applied');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'existing data kept across upgrade');
-check($menus() === 4, 'menu entries not duplicated', (string) $menus());
+check($menus() === 6, 'menu entries not duplicated', (string) $menus());
+check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 0, 'upgrade keeps an administrator-disabled plugin disabled');
 
 // ---------------------------------------------------------------------------
 step('Uninstall');
@@ -258,6 +338,7 @@ check((bool) $extId('com_jsm'), 'removing com_jsm alone is blocked (blockChildUn
 check($code === 0 && !$extId('pkg_jsm') && !$extId('com_jsm'), 'package uninstalled', $code === 0 ? '' : $out);
 check(str_contains($out, 'were kept'), 'retention warning shown');
 check($menus() === 0, 'admin menu entries removed');
+check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'"), 'plg_system_jsm removed with the package');
 check(!is_dir($site . '/administrator/components/com_jsm') && !is_dir($site . '/components/com_jsm') && !is_dir($site . '/media/com_jsm'), 'component and media files removed');
 check($jsmTables() === 18, 'all 18 tables retained');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'data retained');
@@ -265,9 +346,13 @@ check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$mark
 // ---------------------------------------------------------------------------
 step('Reinstall over retained data');
 $db->query("ALTER TABLE {$p}jsm_audit_logs DROP INDEX idx_install_probe");
+// Simulate tables retained from 1.0.0 (before the catalogue index existed).
+$db->query("ALTER TABLE {$p}jsm_plans DROP INDEX idx_catalog");
 [$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($zip));
 check($code === 0, 'reinstall succeeds', $code === 0 ? '' : $out);
 check($schema() === $version, 'schema version ' . $version, (string) $schema());
+check($hasIndex('jsm_plans', 'idx_catalog'), 'postflight repaired the index missing from retained older tables');
+check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plugin enabled again after reinstall');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'retained data visible after reinstall');
 $db->query("DELETE FROM {$p}jsm_audit_logs WHERE action = '{$marker}'");
 

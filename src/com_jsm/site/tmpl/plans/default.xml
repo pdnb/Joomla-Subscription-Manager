@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata>
+	<layout title="COM_JSM_PLANS_VIEW_DEFAULT_TITLE" option="COM_JSM_PLANS_VIEW_DEFAULT_OPTION">
+		<message>
+			<![CDATA[COM_JSM_PLANS_VIEW_DEFAULT_DESC]]>
+		</message>
+	</layout>
+	<fields name="params">
+		<fieldset name="basic">
+			<field name="catid" type="category" label="JCATEGORY" description="COM_JSM_PLANS_MENU_CATEGORY_DESC" extension="com_jsm" filter="integer">
+				<option value="0">JALL</option>
+			</field>
+		</fieldset>
+	</fields>
+</metadata>

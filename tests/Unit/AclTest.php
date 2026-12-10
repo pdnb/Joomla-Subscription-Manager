@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Jsm\Tests\Unit;
+
+use Jsm\Component\Jsm\Administrator\Helper\Acl;
+use PHPUnit\Framework\TestCase;
+
+final class AclTest extends TestCase
+{
+    public function testMemberTasksRequireMemberManage(): void
+    {
+        foreach (['member.add', 'member.edit', 'member.save', 'member.suspend', 'member.reactivate', 'MEMBER.SUSPEND'] as $task) {
+            self::assertSame('jsm.member.manage', Acl::actionFor($task), $task);
+        }
+    }
+
+    public function testExportRequiresExportPermission(): void
+    {
+        self::assertSame('jsm.export', Acl::actionFor('members.export'));
+    }
+
+    public function testUnknownTasksAreDenied(): void
+    {
+        foreach (['member.delete', 'members.publish', 'member.suspendx', '', 'export'] as $task) {
+            self::assertNull(Acl::actionFor($task), $task);
+        }
+    }
+
+    public function testEveryMappedActionIsDeclaredInAccessXml(): void
+    {
+        $xml      = simplexml_load_file(dirname(__DIR__, 2) . '/src/com_jsm/admin/access.xml');
+        $declared = array_map('strval', $xml->xpath('//section[@name="component"]/action/@name') ?: []);
+
+        foreach (array_unique(Acl::TASKS) as $action) {
+            self::assertContains($action, $declared);
+        }
+    }
+}

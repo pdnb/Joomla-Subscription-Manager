@@ -4,20 +4,39 @@ A Joomla 6 extension package for memberships, subscription plans, billing, payme
 control. It is built on Joomla's own users, ACL, MVC, database, events, mail and Web Asset Manager, and it does
 not modify Joomla core.
 
-**Status: Phase 1 of 7 (Foundation) complete.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+**Status: Phase 2 of 7 (Plans and members) complete — version 1.1.0.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
 phase plan.
 
 | Phase | Status |
 |---|---|
 | 1 Foundation and component | ✅ done |
-| 2 Plans and members | planned |
+| 2 Plans and members | ✅ done |
 | 3 Subscription lifecycle and checkout | planned |
 | 4 Payment architecture and providers | planned |
 | 5 Access control and content restriction | planned |
 | 6 Renewal and notifications | planned |
 | 7 Reports, testing and release | planned |
 
-## What Phase 1 delivers
+## What Phase 2 delivers
+
+* **Plan management**: searchable, filterable admin list; edit form with per-type validation (free, one-time,
+  monthly, quarterly, semi-annual, annual, lifetime, custom interval), trial, grace override, auto-renew,
+  currency, category, access level, language and up to 50 features. Every change is audited. Plans used by
+  any order or subscription can't be deleted, and orders keep their own snapshot of title and price.
+* **Member management**: searchable member list (name, username, email, phone, company, `id:`), status and
+  subscription filters, CSV export (formula-safe, audited, needs *Export Data*), member detail with
+  subscriptions, payments and history, billing-profile and notes editing, and suspend/reactivate with a
+  mandatory reason.
+* **Joomla user integration**: members are Joomla users (no separate login). The new
+  `plg_system_jsm` plugin keeps the member row when a Joomla user is deleted and flags it *user deleted*.
+* **Site**: public plan listing (pricing comparison) and plan detail pages that respect access level and
+  language, a member billing-profile page, and links from the member dashboard. All three have menu item
+  types and SEF routes.
+* ACL: member tasks need *Manage Members*, export needs *Export Data*; mapping is unit-tested.
+* Upgrade path 1.0.0 → 1.1.0 with a schema migration, verified on a live site.
+* [ADMIN_GUIDE](ADMIN_GUIDE.md) and [MEMBER_GUIDE](MEMBER_GUIDE.md).
+
+## What Phase 1 delivered
 
 * `com_jsm` installs through the Joomla Extension Installer (`pkg_jsm.zip`)
 * The full schema: 18 InnoDB/utf8mb4 tables with indexes, unique keys and 20 foreign keys
@@ -42,14 +61,16 @@ composer install
 php build/build.php                 # -> dist/pkg_jsm.zip
 vendor/bin/phpunit                  # needs local MySQL (creates/drops jsm_test)
 php tests/Install/install-test.php --joomla=<J6 site path> --url=<site url> [--php=<php>] [--reset]
+php tests/Live/acl-test.php --joomla=<J6 site path> --url=<site url> [--php=<php>]
 JOOMLA6_PATH=/path/to/joomla6 vendor/bin/phpstan analyse -c phpstan.neon.dist
 ```
 
 ## Documentation
 
-[INSTALLATION](INSTALLATION.md) · [CONFIGURATION](CONFIGURATION.md) · [SECURITY](SECURITY.md) ·
+[INSTALLATION](INSTALLATION.md) · [CONFIGURATION](CONFIGURATION.md) · [ADMIN_GUIDE](ADMIN_GUIDE.md) ·
+[MEMBER_GUIDE](MEMBER_GUIDE.md) · [SECURITY](SECURITY.md) ·
 [DATABASE_SCHEMA](DATABASE_SCHEMA.md) · [TESTING](TESTING.md) · [CHANGELOG](CHANGELOG.md) ·
 [Compatibility](docs/COMPATIBILITY.md) · [Architecture](docs/ARCHITECTURE.md)
 
-ADMIN_GUIDE, MEMBER_GUIDE, PAYMENT_INTEGRATION and API_DOCUMENTATION will be written in the phases that
-build those features, so they never describe behaviour that doesn't exist yet.
+PAYMENT_INTEGRATION and API_DOCUMENTATION will be written in the phases that build those features, so they
+never describe behaviour that doesn't exist yet. The admin and member guides grow with each phase.

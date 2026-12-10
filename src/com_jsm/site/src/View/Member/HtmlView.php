@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Jsm\Component\Jsm\Site\View\Member;
 
 use Jsm\Component\Jsm\Site\Model\MemberModel;
+use Jsm\Component\Jsm\Site\View\PageTitles;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -46,20 +47,10 @@ class HtmlView extends BaseHtmlView
         $this->overview = $model->getOverview();
         $this->params   = $app->getParams();
 
-        // Menu-provided titles apply only when the active menu item is this view; otherwise
-        // Joomla's params carry the home item's title (core views use the same check).
-        $active   = $app->getMenu()->getActive();
-        $ownsMenu = $active !== null
-            && ($active->query['option'] ?? '') === 'com_jsm'
-            && ($active->query['view'] ?? '') === 'member';
-
-        if (!$ownsMenu) {
-            $this->params->set('page_title', Text::_('COM_JSM_MEMBER_DASHBOARD'));
-            $this->params->set('page_heading', Text::_('COM_JSM_MEMBER_DASHBOARD'));
-        }
+        $title = PageTitles::apply($app, $this->params, 'member', Text::_('COM_JSM_MEMBER_DASHBOARD'));
 
         $this->getDocument()->getWebAssetManager()->useStyle('com_jsm.site');
-        $this->setDocumentTitle((string) ($this->params->get('page_title', '') ?: Text::_('COM_JSM_MEMBER_DASHBOARD')));
+        $this->setDocumentTitle($title);
 
         parent::display($tpl);
     }

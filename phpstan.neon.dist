@@ -6,6 +6,7 @@ parameters:
         - src/com_jsm/admin/src
         - src/com_jsm/admin/services
         - src/com_jsm/site/src
+        - src/plg_system_jsm/src
         - tests
     scanDirectories:
         - %env.JOOMLA6_PATH%/libraries/src

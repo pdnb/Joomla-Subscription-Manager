@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS `#__jsm_plans` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_alias` (`alias`(191)),
   KEY `idx_state_ordering` (`state`, `ordering`),
-  KEY `idx_catid` (`catid`)
+  KEY `idx_catid` (`catid`),
+  KEY `idx_catalog` (`state`, `access`, `language`, `ordering`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `#__jsm_plan_features` (

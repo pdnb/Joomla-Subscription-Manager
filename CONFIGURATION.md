@@ -15,9 +15,19 @@
 
 ## Menu items
 
-**Menus → Add Menu Item → Subscription Manager → Member Dashboard.** This shows the logged-in member's
-status and subscriptions. Guests are sent to the Joomla login and then brought back. Without a menu item,
-the page is reachable at `index.php?option=com_jsm&view=member` (SEF: `/component/jsm/member`).
+**Menus → Add Menu Item → Subscription Manager** offers:
+
+| Menu item type | Shows | Login | Without a menu item (SEF) |
+|---|---|---|---|
+| Plan Listing | Published plans the visitor may see, optionally limited to one category | No | `/component/jsm/plans` |
+| Single Plan | One plan (chosen in the menu item) | No | `/component/jsm/plan/<id>-<alias>` |
+| Member Dashboard | The member's status and subscriptions | Yes | `/component/jsm/member` |
+| Billing Profile | The member's billing details form | Yes | `/component/jsm/profile` |
+
+Guests opening a login-only page are sent to the Joomla login and brought back afterwards. Plan pages honour
+each plan's **Access** level and, on multilingual sites, its **Language**; a plan the visitor may not see
+returns 404, exactly like a missing one. Plan pages may be served from Joomla's page cache for guests;
+member pages never are.
 
 ## Timezone
 
@@ -28,8 +38,17 @@ in the Joomla site timezone (**Global Configuration → Server → Website Time 
 
 | Action | Purpose |
 |---|---|
-| Manage Members | Suspend and reactivate members |
+| Access Administration Interface | Opening JSM in the administrator. Joomla grants it to *Administrator* by default, not to *Manager* |
+| Create / Edit / Edit State / Delete | Plans |
+| Manage Members | Add and edit members, suspend and reactivate |
 | Manage Subscriptions | Lifecycle changes |
 | Approve Payments | **Payment officer.** Approve or reject manual payments. Every decision is written to the audit log. |
 | Record Refunds | Refunds |
-| View Reports / Export Data | Reports and CSV export |
+| View Reports / Export Data | Reports and CSV export (member export needs *Export Data*) |
+
+Only Super Users have the JSM-specific actions until you grant them.
+
+## System plugin
+
+**System - JSM Subscription Manager** is installed and enabled by the package. It flags members whose Joomla
+user is deleted. Upgrades never re-enable it if you disabled it, but you should keep it enabled.

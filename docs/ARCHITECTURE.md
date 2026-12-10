@@ -19,15 +19,16 @@ src/
     site/
       src/Dispatcher                login gate for member views
       src/Service/Router.php        SEF router (RouterView + Menu/Standard/Nomenu rules)
-      src/Controller, Model, View   member dashboard foundation (read-only)
+      src/Controller, Model, View   plans, plan, member dashboard, billing profile
       tmpl/, language/
     media/                          joomla.asset.json, css, js
-  plg_system_jsm/                   route guard, cache bypass, menu/module filters (Phase 5)
+  plg_system_jsm/                   user lifecycle (1.1.0); route guard, cache bypass, menu/module filters (Phase 5)
   plg_content_jsm/                  article restriction (Phase 5)
   plg_task_jsm/                     scheduled jobs (Phase 6)
   plg_jsmpayment_{bank,promptpay,gateway}/   payment adapters (Phase 4)
 build/build.php                     produces dist/pkg_jsm.zip
 tests/Unit, tests/Integration       PHPUnit (integration runs on real MySQL)
+tests/Install, tests/Live           install/upgrade lifecycle and HTTP ACL tests against a real Joomla 6 site
 ```
 
 Namespaces: `Jsm\Component\Jsm\Administrator\…`, `Jsm\Component\Jsm\Site\…`, `Jsm\Plugin\<Group>\<Name>\…`.
@@ -79,6 +80,18 @@ failed / cancelled (terminal)
 Exact allowed transitions: `SubscriptionStatus::canTransitionTo()` (unit-tested). Entitlement is granted only in
 `active` and `grace`.
 
+## Phase 2 services
+
+| Service | Responsibility |
+|---|---|
+| `PlanService` | Validated create/update (`PlanDefinition`), features, alias uniqueness, usage counts, history-safe delete (row lock), audit of changed fields |
+| `PlanCatalogService` | Published plans for a viewer's access levels and language (null = monolingual site) |
+| `MemberService` | `ensureMember` (idempotent, `ON DUPLICATE KEY`), own-profile and admin updates, suspend/reactivate/user-deleted transitions (`MemberStatus`), detail read model |
+| `ListQueries` | Admin list queries (search, filters, whitelisted ordering), shared by ListModels, CSV export and integration tests |
+
+Joomla MVC classes are adapters: `PlanModel`/`MemberModel` delegate saves to the services and translate
+domain exceptions (`ValidationException`, `StateConflictException`, `NotFoundException`) into Joomla errors.
+
 ## ACL actions (`access.xml`)
 
 Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscription.manage`, `jsm.member.manage`,
@@ -89,7 +102,7 @@ Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscriptio
 | Phase | Scope |
 |---|---|
 | 1 | Component skeleton (admin + site MVC, router, dispatcher), full schema, domain enums/value objects, audit log, dashboard and member-portal services, admin dashboard, read-only member dashboard, ACL, config, Web Asset Manager, build, unit/integration/install tests |
-| 2 | Plans (+ features, access), plan categories, members, frontend plan list/detail |
+| 2 ✅ | Plans + features, plan categories, members (list, detail, profile, suspend, CSV), Joomla user integration plugin, frontend plan list/detail, billing profile. Plan → resource access mapping moved to Phase 5 with the access engine that uses it |
 | 3 | Subscription service + state transition service, orders, checkout, coupons |
 | 4 | `PaymentGatewayInterface`, bank / PromptPay / gateway plugins, webhooks, slip storage |
 | 5 | `SubscriptionAccessService`, content/system plugins, downloads, cache safety |

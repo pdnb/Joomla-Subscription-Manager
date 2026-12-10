@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata>
+	<layout title="COM_JSM_PLAN_VIEW_DEFAULT_TITLE" option="COM_JSM_PLAN_VIEW_DEFAULT_OPTION">
+		<message>
+			<![CDATA[COM_JSM_PLAN_VIEW_DEFAULT_DESC]]>
+		</message>
+	</layout>
+	<fields name="request">
+		<fieldset name="request">
+			<field name="id" type="sql" label="COM_JSM_FIELD_SELECT_PLAN" required="true"
+				query="SELECT id, title FROM #__jsm_plans WHERE state IN (0, 1) ORDER BY ordering, title"
+				key_field="id" value_field="title" />
+		</fieldset>
+	</fields>
+</metadata>

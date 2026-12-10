@@ -6,11 +6,12 @@
 	<creationDate>2026-12</creationDate>
 	<copyright>(C) 2026 JSM Project</copyright>
 	<license>GNU General Public License version 2 or later</license>
-	<version>1.0.0</version>
+	<version>1.1.0</version>
 	<description>Joomla Subscription Manager (JSM) package for Joomla 6.</description>
 	<scriptfile>pkg_script.php</scriptfile>
 	<blockChildUninstall>true</blockChildUninstall>
 	<files folder="packages">
 		<file type="component" id="com_jsm">com_jsm.zip</file>
+		<file type="plugin" id="jsm" group="system">plg_system_jsm.zip</file>
 	</files>
 </extension>

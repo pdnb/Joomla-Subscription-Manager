@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fieldset name="profile">
+		<field name="phone" type="tel" label="COM_JSM_FIELD_PHONE" maxlength="50" autocomplete="tel" />
+		<field name="company" type="text" label="COM_JSM_FIELD_COMPANY" maxlength="255" autocomplete="organization" />
+		<field name="tax_id" type="text" label="COM_JSM_FIELD_TAX_ID" description="COM_JSM_FIELD_TAX_ID_DESC" maxlength="50" />
+		<field name="address" type="textarea" label="COM_JSM_FIELD_ADDRESS" rows="3" maxlength="1000" autocomplete="street-address" />
+		<field name="city" type="text" label="COM_JSM_FIELD_CITY" maxlength="100" autocomplete="address-level2" />
+		<field name="postcode" type="text" label="COM_JSM_FIELD_POSTCODE" maxlength="20" autocomplete="postal-code" />
+		<field name="country" type="text" label="COM_JSM_FIELD_COUNTRY" description="COM_JSM_FIELD_COUNTRY_DESC" maxlength="2" autocomplete="country" />
+	</fieldset>
+</form>

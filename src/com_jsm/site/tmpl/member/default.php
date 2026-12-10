@@ -10,6 +10,7 @@
 use Jsm\Component\Jsm\Administrator\Helper\JsmHtml;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Router\Route;
 
 /** @var \Jsm\Component\Jsm\Site\View\Member\HtmlView $this */
 $o   = $this->overview;
@@ -29,6 +30,11 @@ $heading     = (string) ($this->params?->get('page_heading') ?: Text::_('COM_JSM
         <?php endif; ?>
     </div>
 
+    <nav class="jsm-member-nav mb-3" aria-label="<?php echo Text::_('COM_JSM_MEMBER_NAV', true); ?>">
+        <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_('index.php?option=com_jsm&view=profile'); ?>"><?php echo Text::_('COM_JSM_PROFILE_TITLE'); ?></a>
+        <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_('index.php?option=com_jsm&view=plans'); ?>"><?php echo Text::_('COM_JSM_PLANS_PAGE_TITLE'); ?></a>
+    </nav>
+
     <h2 class="h4"><?php echo Text::_('COM_JSM_MY_SUBSCRIPTIONS'); ?></h2>
     <?php if ($o['subscriptions'] === []) : ?>
         <p class="text-muted"><?php echo Text::_('COM_JSM_NO_SUBSCRIPTIONS'); ?></p>
@@ -46,7 +52,7 @@ $heading     = (string) ($this->params?->get('page_heading') ?: Text::_('COM_JSM
                 <?php foreach ($o['subscriptions'] as $s) : ?>
                     <tr>
                         <td><?php echo $esc($s->plan_title); ?></td>
-                        <td><?php echo JsmHtml::statusBadge((string) $s->status); ?></td>
+                        <td><?php echo JsmHtml::statusBadge((string) $s->status, Text::_('COM_JSM_SUBSCRIPTION_STATUS_' . strtoupper((string) $s->status))); ?></td>
                         <td><?php echo $s->start_date ? HTMLHelper::_('date', $s->start_date, Text::_('DATE_FORMAT_LC4')) : '&ndash;'; ?></td>
                         <td><?php echo $s->end_date ? HTMLHelper::_('date', $s->end_date, Text::_('DATE_FORMAT_LC4')) : Text::_('COM_JSM_LIFETIME'); ?></td>
                     </tr>

@@ -1,4 +1,4 @@
-# Database Schema (v1.0.0)
+# Database Schema (v1.1.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -6,7 +6,7 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 
 | # | Table | Purpose | Key constraints |
 |---|---|---|---|
-| 1 | `#__jsm_plans` | Plan definitions: type, price, interval, trial, lifetime, grace override | UNIQUE alias; `catid` → com_categories |
+| 1 | `#__jsm_plans` | Plan definitions: type, price, interval, trial, lifetime, grace override | UNIQUE alias; `catid` → com_categories; `idx_catalog (state, access, language, ordering)` (1.1.0) |
 | 2 | `#__jsm_plan_features` | Feature bullet list per plan | FK plan CASCADE |
 | 3 | `#__jsm_plan_access` | Which plans grant which resource (article, category, download, menu, module) | UNIQUE (plan, type, resource); FK plan CASCADE |
 | 4 | `#__jsm_members` | Billing and profile extras, 1:1 with `#__users` | UNIQUE user_id (no FK to `#__users`, by design) |
@@ -32,5 +32,16 @@ Recognised revenue = `SUM(amount - refunded_amount)` over `#__jsm_payments` whos
 
 ## Migrations
 
-Each future version adds `sql/updates/mysql/<version>.sql`. Phase 5 will add the protected-download tables
-this way.
+| Version | File | Change |
+|---|---|---|
+| 1.0.0 | `1.0.0.sql` | Baseline (no-op) |
+| 1.1.0 | `1.1.0.sql` | `ALTER TABLE #__jsm_plans ADD INDEX idx_catalog (state, access, language, ordering)` for the public plan listing |
+
+Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
+idempotent repair in `script.php` (`INDEX_REPAIRS`) for reinstalls over retained tables. Phase 5 will add the
+protected-download tables this way.
+
+### Member status values
+
+`#__jsm_members.status`: `active`, `suspended` (with `suspended_at`, `suspended_by`, `suspend_reason`),
+`user_deleted` (terminal; set when the Joomla user is deleted).

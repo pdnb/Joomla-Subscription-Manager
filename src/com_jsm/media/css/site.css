@@ -2,3 +2,12 @@
 @media (max-width: 575.98px) {
   .com-jsm.jsm-member .table { font-size: .9rem; }
 }
+
+/* Plan catalogue (Phase 2) */
+.jsm-plan-grid { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.jsm-plan-card { display: flex; flex-direction: column; }
+.jsm-plan-card .card-body { flex: 1 1 auto; }
+.jsm-price-amount { font-size: 1.75rem; font-weight: 700; }
+.jsm-feature-list { padding-left: 1.25rem; }
+.jsm-feature-list li { margin-bottom: .35rem; }
+.jsm-member-nav { display: flex; flex-wrap: wrap; gap: .5rem; }

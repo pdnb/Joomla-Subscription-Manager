@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fieldset name="details">
+		<field name="id" type="number" label="JGLOBAL_FIELD_ID_LABEL" default="0" readonly="true" class="readonly" />
+		<field name="title" type="text" label="JGLOBAL_TITLE" required="true" maxlength="255" />
+		<field name="alias" type="text" label="JFIELD_ALIAS_LABEL" description="JFIELD_ALIAS_DESC" hint="JFIELD_ALIAS_PLACEHOLDER" maxlength="255" />
+		<field name="description" type="editor" label="JGLOBAL_DESCRIPTION" filter="\Joomla\CMS\Component\ComponentHelper::filterText" buttons="false" />
+	</fieldset>
+	<fieldset name="billing" label="COM_JSM_FIELDSET_BILLING">
+		<field name="plan_type" type="list" label="COM_JSM_FIELD_PLAN_TYPE" required="true" default="monthly" validate="options">
+			<option value="free">COM_JSM_PLAN_TYPE_FREE</option>
+			<option value="one_time">COM_JSM_PLAN_TYPE_ONE_TIME</option>
+			<option value="monthly">COM_JSM_PLAN_TYPE_MONTHLY</option>
+			<option value="quarterly">COM_JSM_PLAN_TYPE_QUARTERLY</option>
+			<option value="semi_annual">COM_JSM_PLAN_TYPE_SEMI_ANNUAL</option>
+			<option value="annual">COM_JSM_PLAN_TYPE_ANNUAL</option>
+			<option value="lifetime">COM_JSM_PLAN_TYPE_LIFETIME</option>
+			<option value="custom">COM_JSM_PLAN_TYPE_CUSTOM</option>
+		</field>
+		<field name="price" type="text" label="COM_JSM_FIELD_PRICE" description="COM_JSM_FIELD_PRICE_DESC" default="0.00" inputmode="decimal" pattern="-?[0-9]{1,13}(\.[0-9]{1,2})?" required="true" />
+		<field name="currency" type="text" label="COM_JSM_FIELD_CURRENCY" description="COM_JSM_FIELD_CURRENCY_DESC" maxlength="3" pattern="[A-Z]{3}" />
+		<field name="interval_count" type="number" label="COM_JSM_FIELD_INTERVAL_COUNT" min="1" max="999" default="1" showon="plan_type:custom" />
+		<field name="interval_unit" type="list" label="COM_JSM_FIELD_INTERVAL_UNIT" default="month" showon="plan_type:custom" validate="options">
+			<option value="day">COM_JSM_UNIT_DAY</option>
+			<option value="week">COM_JSM_UNIT_WEEK</option>
+			<option value="month">COM_JSM_UNIT_MONTH</option>
+			<option value="year">COM_JSM_UNIT_YEAR</option>
+		</field>
+		<field name="duration_days" type="number" label="COM_JSM_FIELD_DURATION_DAYS" description="COM_JSM_FIELD_DURATION_DAYS_DESC" min="1" max="36500" showon="plan_type:one_time,free" />
+		<field name="trial_days" type="number" label="COM_JSM_FIELD_TRIAL_DAYS" min="0" max="365" default="0" showon="plan_type:monthly,quarterly,semi_annual,annual,custom" />
+		<field name="grace_days" type="number" label="COM_JSM_FIELD_GRACE_DAYS" description="COM_JSM_FIELD_GRACE_DAYS_DESC" min="0" max="365" />
+		<field name="allow_auto_renew" type="radio" label="COM_JSM_FIELD_ALLOW_AUTO_RENEW" layout="joomla.form.field.radio.switcher" default="1" showon="plan_type:monthly,quarterly,semi_annual,annual,custom">
+			<option value="0">JNO</option>
+			<option value="1">JYES</option>
+		</field>
+	</fieldset>
+	<fieldset name="features" label="COM_JSM_FIELDSET_FEATURES">
+		<field name="features" type="subform" label="COM_JSM_FIELD_FEATURES" multiple="true" min="0" max="50"
+			formsource="administrator/components/com_jsm/forms/plan_feature.xml" layout="joomla.form.field.subform.repeatable-table" buttons="add,remove,move" />
+	</fieldset>
+	<fieldset name="global">
+		<field name="state" type="list" label="JSTATUS" class="form-select-color-state" default="1" validate="options">
+			<option value="1">JPUBLISHED</option>
+			<option value="0">JUNPUBLISHED</option>
+			<option value="2">JARCHIVED</option>
+			<option value="-2">JTRASHED</option>
+		</field>
+		<field name="catid" type="category" label="JCATEGORY" extension="com_jsm" addfieldprefix="Joomla\Component\Categories\Administrator\Field">
+			<option value="0">JNONE</option>
+		</field>
+		<field name="access" type="accesslevel" label="JFIELD_ACCESS_LABEL" filter="UINT" validate="options" />
+		<field name="language" type="contentlanguage" label="JFIELD_LANGUAGE_LABEL">
+			<option value="*">JALL</option>
+		</field>
+		<field name="ordering" type="number" label="JFIELD_ORDERING_LABEL" default="0" />
+	</fieldset>
+</form>

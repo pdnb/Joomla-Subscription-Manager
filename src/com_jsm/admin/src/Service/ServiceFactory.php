@@ -33,6 +33,26 @@ final class ServiceFactory
         return $this->auditLog ??= new AuditLogService($this->db, $this->clock);
     }
 
+    public function plans(string $defaultCurrency = 'THB'): PlanService
+    {
+        return new PlanService($this->db, $this->clock, $this->auditLog(), $defaultCurrency);
+    }
+
+    public function planCatalog(): PlanCatalogService
+    {
+        return new PlanCatalogService($this->db);
+    }
+
+    public function members(): MemberService
+    {
+        return new MemberService($this->db, $this->clock, $this->auditLog());
+    }
+
+    public function db(): DatabaseInterface
+    {
+        return $this->db;
+    }
+
     public function memberPortal(): MemberPortalService
     {
         return new MemberPortalService($this->db);

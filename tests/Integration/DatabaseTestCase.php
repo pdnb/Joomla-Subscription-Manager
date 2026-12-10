@@ -45,7 +45,10 @@ abstract class DatabaseTestCase extends TestCase
         ]);
 
         // Minimal stand-in for Joomla's #__users (identity table owned by Joomla core).
-        $db->setQuery('CREATE TABLE `jt_users` (`id` int NOT NULL AUTO_INCREMENT, `name` varchar(400) NOT NULL, `email` varchar(100) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')->execute();
+        $db->setQuery('CREATE TABLE `jt_users` (`id` int NOT NULL AUTO_INCREMENT, `name` varchar(400) NOT NULL, `username` varchar(150) NOT NULL DEFAULT "", `email` varchar(100) NOT NULL, `block` tinyint NOT NULL DEFAULT 0, `registerDate` datetime NULL, `lastvisitDate` datetime NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')->execute();
+        $db->setQuery('CREATE TABLE `jt_categories` (`id` int NOT NULL AUTO_INCREMENT, `title` varchar(255) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB')->execute();
+        $db->setQuery('CREATE TABLE `jt_viewlevels` (`id` int unsigned NOT NULL AUTO_INCREMENT, `title` varchar(100) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB')->execute();
+        $db->setQuery("INSERT INTO `jt_viewlevels` (id, title) VALUES (1, 'Public'), (2, 'Registered'), (3, 'Special')")->execute();
 
         $sql = (string) file_get_contents(dirname(__DIR__, 2) . '/src/com_jsm/admin/sql/install.mysql.utf8.sql');
 

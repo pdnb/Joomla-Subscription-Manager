@@ -1,0 +1,41 @@
+<?php
+
+/**
+ * @package     JSM - Joomla Subscription Manager
+ * @license     GNU General Public License version 2 or later
+ */
+
+declare(strict_types=1);
+
+namespace Jsm\Component\Jsm\Administrator\Domain;
+
+/**
+ * Describes a plan's billing terms as a language key + arguments, for display
+ * in admin lists, the pricing table and later order snapshots.
+ */
+final class BillingTerms
+{
+    /** @return array{0: string, 1: list<int|string>} [language key, sprintf args] */
+    public static function describe(object $plan): array
+    {
+        $type = PlanType::tryFrom((string) ($plan->plan_type ?? ''));
+
+        return match ($type) {
+            PlanType::Free     => $plan->duration_days ? ['COM_JSM_TERMS_FREE_DAYS', [(int) $plan->duration_days]] : ['COM_JSM_TERMS_FREE', []],
+            PlanType::Lifetime => ['COM_JSM_TERMS_LIFETIME', []],
+            PlanType::OneTime  => ['COM_JSM_TERMS_ONE_TIME_DAYS', [(int) $plan->duration_days]],
+            null               => ['COM_JSM_TERMS_UNKNOWN', []],
+            default            => self::recurring((string) $plan->interval_unit, (int) $plan->interval_count),
+        };
+    }
+
+    /** @return array{0: string, 1: list<int|string>} */
+    private static function recurring(string $unit, int $count): array
+    {
+        $unit = strtoupper(\in_array($unit, PlanDefinition::INTERVAL_UNITS, true) ? $unit : 'month');
+
+        return $count === 1
+            ? ['COM_JSM_TERMS_EVERY_' . $unit, []]
+            : ['COM_JSM_TERMS_EVERY_N_' . $unit . 'S', [$count]];
+    }
+}

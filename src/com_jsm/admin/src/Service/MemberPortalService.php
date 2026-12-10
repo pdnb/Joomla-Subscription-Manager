@@ -34,7 +34,7 @@ final class MemberPortalService
         }
 
         $member = $this->db->setQuery(
-            $this->db->getQuery(true)
+            $this->db->createQuery()
                 ->select($this->db->quoteName(['id', 'status', 'created']))
                 ->from($this->db->quoteName('#__jsm_members'))
                 ->where($this->db->quoteName('user_id') . ' = :uid')
@@ -42,7 +42,7 @@ final class MemberPortalService
         )->loadObject();
 
         $subscriptions = $this->db->setQuery(
-            $this->db->getQuery(true)
+            $this->db->createQuery()
                 ->select($this->db->quoteName(
                     ['s.id', 's.status', 's.auto_renew_status', 's.start_date', 's.end_date', 's.grace_end', 'p.title'],
                     ['id', 'status', 'auto_renew_status', 'start_date', 'end_date', 'grace_end', 'plan_title']

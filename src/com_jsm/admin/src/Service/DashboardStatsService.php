@@ -55,7 +55,7 @@ final class DashboardStatsService
 
     public function countMembers(): int
     {
-        $query = $this->db->getQuery(true)
+        $query = $this->db->createQuery()
             ->select('COUNT(*)')
             ->from($this->db->quoteName('#__jsm_members'));
 
@@ -65,7 +65,7 @@ final class DashboardStatsService
     /** Distinct users holding at least one entitled (active/grace) subscription. */
     public function countActiveMembers(): int
     {
-        $query = $this->db->getQuery(true)
+        $query = $this->db->createQuery()
             ->select('COUNT(DISTINCT ' . $this->db->quoteName('user_id') . ')')
             ->from($this->db->quoteName('#__jsm_subscriptions'))
             ->whereIn($this->db->quoteName('status'), SubscriptionStatus::entitledValues(), ParameterType::STRING);
@@ -78,7 +78,7 @@ final class DashboardStatsService
     {
         // Bound parameters of a sub-query are not merged into the outer statement,
         // so the sub-query's placeholders are bound on the outer query.
-        $sub = $this->db->getQuery(true)
+        $sub = $this->db->createQuery()
             ->select('1')
             ->from($this->db->quoteName('#__jsm_subscriptions', 's2'))
             ->where($this->db->quoteName('s2.user_id') . ' = ' . $this->db->quoteName('s.user_id'))
@@ -87,7 +87,7 @@ final class DashboardStatsService
         $expired = SubscriptionStatus::Expired->value;
         $active  = SubscriptionStatus::Active->value;
         $grace   = SubscriptionStatus::Grace->value;
-        $query   = $this->db->getQuery(true)
+        $query   = $this->db->createQuery()
             ->select('COUNT(DISTINCT ' . $this->db->quoteName('s.user_id') . ')')
             ->from($this->db->quoteName('#__jsm_subscriptions', 's'))
             ->where($this->db->quoteName('s.status') . ' = :expired')
@@ -101,7 +101,7 @@ final class DashboardStatsService
 
     public function countPendingPayments(): int
     {
-        $query = $this->db->getQuery(true)
+        $query = $this->db->createQuery()
             ->select('COUNT(*)')
             ->from($this->db->quoteName('#__jsm_payments'))
             ->whereIn($this->db->quoteName('status'), PaymentStatus::awaitingValues(), ParameterType::STRING);
@@ -112,7 +112,7 @@ final class DashboardStatsService
     /** @return array<string,string> currency => decimal string */
     public function revenueByCurrency(?DateRange $range): array
     {
-        $query = $this->db->getQuery(true)
+        $query = $this->db->createQuery()
             ->select([
                 $this->db->quoteName('currency'),
                 'SUM(' . $this->db->quoteName('amount') . ' - ' . $this->db->quoteName('refunded_amount') . ') AS ' . $this->db->quoteName('total'),
@@ -148,7 +148,7 @@ final class DashboardStatsService
         $end      = $range->endDb();
         $excluded = [SubscriptionStatus::Pending->value, SubscriptionStatus::Failed->value];
 
-        $query = $this->db->getQuery(true)
+        $query = $this->db->createQuery()
             ->select('COUNT(*)')
             ->from($this->db->quoteName('#__jsm_subscriptions'))
             ->where($this->db->quoteName('start_date') . ' >= :start')
@@ -168,7 +168,7 @@ final class DashboardStatsService
         $renewal = OrderType::Renewal->value;
         $paid    = OrderStatus::Paid->value;
 
-        $query = $this->db->getQuery(true)
+        $query = $this->db->createQuery()
             ->select([
                 'COUNT(*) AS ' . $this->db->quoteName('created_count'),
                 'COALESCE(SUM(CASE WHEN ' . $this->db->quoteName('status') . ' = :paid THEN 1 ELSE 0 END), 0) AS ' . $this->db->quoteName('paid_count'),
@@ -190,7 +190,7 @@ final class DashboardStatsService
     /** @return list<object> */
     public function recentTransactions(int $limit): array
     {
-        $query = $this->db->getQuery(true)
+        $query = $this->db->createQuery()
             ->select($this->db->quoteName(
                 ['t.id', 't.type', 't.status', 't.amount', 't.currency', 't.provider', 't.created', 'p.payment_number', 'o.order_number', 'u.name'],
                 ['id', 'type', 'status', 'amount', 'currency', 'provider', 'created', 'payment_number', 'order_number', 'user_name']
@@ -213,7 +213,7 @@ final class DashboardStatsService
         $to     = $now->modify('+' . max(1, $days) . ' days')->format(DateRange::DB_FORMAT);
         $active = SubscriptionStatus::Active->value;
 
-        $query = $this->db->getQuery(true)
+        $query = $this->db->createQuery()
             ->select($this->db->quoteName(
                 ['s.id', 's.end_date', 's.auto_renew_status', 'pl.title', 'u.name', 'u.email'],
                 ['id', 'end_date', 'auto_renew_status', 'plan_title', 'user_name', 'user_email']
