@@ -16,6 +16,8 @@ use Joomla\CMS\Extension\ComponentInterface;
 use Joomla\CMS\Extension\Service\Provider\CategoryFactory;
 use Joomla\CMS\Extension\Service\Provider\ComponentDispatcherFactory;
 use Joomla\CMS\Extension\Service\Provider\MVCFactory;
+use Joomla\CMS\Extension\Service\Provider\RouterFactory;
+use Joomla\CMS\Component\Router\RouterFactoryInterface;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\Database\DatabaseInterface;
 use Joomla\DI\Container;
@@ -27,6 +29,7 @@ return new class () implements ServiceProviderInterface {
         $container->registerServiceProvider(new CategoryFactory('\\Jsm\\Component\\Jsm'));
         $container->registerServiceProvider(new MVCFactory('\\Jsm\\Component\\Jsm'));
         $container->registerServiceProvider(new ComponentDispatcherFactory('\\Jsm\\Component\\Jsm'));
+        $container->registerServiceProvider(new RouterFactory('\\Jsm\\Component\\Jsm'));
 
         $container->set(
             ServiceFactory::class,
@@ -39,6 +42,7 @@ return new class () implements ServiceProviderInterface {
                 $component = new JsmComponent($container->get(ComponentDispatcherFactoryInterface::class));
                 $component->setMVCFactory($container->get(MVCFactoryInterface::class));
                 $component->setCategoryFactory($container->get(CategoryFactoryInterface::class));
+                $component->setRouterFactory($container->get(RouterFactoryInterface::class));
                 $component->setServiceFactory($container->get(ServiceFactory::class));
 
                 return $component;

@@ -14,8 +14,15 @@
     "autoload-dev": {
         "psr-4": {
             "Jsm\\Component\\Jsm\\Administrator\\": "src/com_jsm/admin/src/",
-            "Jsm\\Tests\\": "tests/"
+            "Jsm\\Tests\\": "tests/",
+            "Jsm\\Component\\Jsm\\Site\\": "src/com_jsm/site/src/"
         }
     },
-    "config": { "sort-packages": true }
+    "config": {
+        "sort-packages": true
+    },
+    "scripts": {
+        "test": "phpunit",
+        "test:install": "php tests/Install/install-test.php"
+    }
 }

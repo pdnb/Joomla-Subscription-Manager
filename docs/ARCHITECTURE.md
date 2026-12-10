@@ -16,7 +16,11 @@ src/
       src/Service/                  business services (DB via DatabaseInterface only)
       src/Controller, Model, View   thin MVC layer
       tmpl/, language/
-    site/                           member portal (Phase 2+)
+    site/
+      src/Dispatcher                login gate for member views
+      src/Service/Router.php        SEF router (RouterView + Menu/Standard/Nomenu rules)
+      src/Controller, Model, View   member dashboard foundation (read-only)
+      tmpl/, language/
     media/                          joomla.asset.json, css, js
   plg_system_jsm/                   route guard, cache bypass, menu/module filters (Phase 5)
   plg_content_jsm/                  article restriction (Phase 5)
@@ -84,7 +88,7 @@ Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscriptio
 
 | Phase | Scope |
 |---|---|
-| 1 | Component skeleton, full schema, domain enums/value objects, audit log + dashboard services, admin dashboard, ACL, config, build + tests |
+| 1 | Component skeleton (admin + site MVC, router, dispatcher), full schema, domain enums/value objects, audit log, dashboard and member-portal services, admin dashboard, read-only member dashboard, ACL, config, Web Asset Manager, build, unit/integration/install tests |
 | 2 | Plans (+ features, access), plan categories, members, frontend plan list/detail |
 | 3 | Subscription service + state transition service, orders, checkout, coupons |
 | 4 | `PaymentGatewayInterface`, bank / PromptPay / gateway plugins, webhooks, slip storage |

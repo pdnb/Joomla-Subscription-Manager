@@ -22,6 +22,12 @@
 		</schemas>
 	</update>
 
+	<files folder="site">
+		<folder>language</folder>
+		<folder>src</folder>
+		<folder>tmpl</folder>
+	</files>
+
 	<media destination="com_jsm" folder="media">
 		<filename>joomla.asset.json</filename>
 		<folder>css</folder>

@@ -1,0 +1,4 @@
+.com-jsm.jsm-member .table td, .com-jsm.jsm-member .table th { vertical-align: middle; }
+@media (max-width: 575.98px) {
+  .com-jsm.jsm-member .table { font-size: .9rem; }
+}

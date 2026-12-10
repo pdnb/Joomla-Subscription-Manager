@@ -1,0 +1,49 @@
+<?php
+
+/**
+ * @package     JSM - Joomla Subscription Manager
+ * @license     GNU General Public License version 2 or later
+ */
+
+declare(strict_types=1);
+
+namespace Jsm\Component\Jsm\Site\Dispatcher;
+
+use Joomla\CMS\Application\SiteApplication;
+use Joomla\CMS\Dispatcher\ComponentDispatcher;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Router\Route;
+use Joomla\CMS\Uri\Uri;
+
+// phpcs:disable PSR1.Files.SideEffects
+\defined('_JEXEC') or die;
+// phpcs:enable PSR1.Files.SideEffects
+
+/**
+ * Site dispatcher. Member views require a Joomla login; guests are sent to com_users
+ * with a return URL. Views also re-check identity (defence in depth).
+ */
+class Dispatcher extends ComponentDispatcher
+{
+    /** Views that only an authenticated member may open. */
+    public const MEMBER_VIEWS = ['member'];
+
+    protected function checkAccess(): void
+    {
+        parent::checkAccess();
+
+        $view = strtolower($this->input->getCmd('view', 'member'));
+
+        if (!\in_array($view, self::MEMBER_VIEWS, true)) {
+            return;
+        }
+
+        $user = $this->app->getIdentity();
+
+        if (($user === null || $user->guest) && $this->app instanceof SiteApplication) {
+            $return = base64_encode(Uri::getInstance()->toString());
+            $this->app->enqueueMessage(Text::_('COM_JSM_LOGIN_REQUIRED'), 'notice');
+            $this->app->redirect(Route::_('index.php?option=com_users&view=login&return=' . urlencode($return), false));
+        }
+    }
+}

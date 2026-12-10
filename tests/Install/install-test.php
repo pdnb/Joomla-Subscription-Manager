@@ -1,0 +1,276 @@
+<?php
+
+/**
+ * Automated installation lifecycle test for pkg_jsm against a real Joomla 6 site.
+ *
+ *   php tests/Install/install-test.php --joomla=D:/laragon/www/joomla --url=http://joomla.test \
+ *       [--php=D:/laragon/bin/php/php-8.3.13-Win32-vs16-x64/php.exe] [--reset]
+ *
+ * --reset  uninstalls JSM and DROPS all #__jsm_* tables first so the run starts from a clean install.
+ *          Use it only on a disposable test site.
+ *
+ * Exit code 0 = all checks passed.
+ */
+
+declare(strict_types=1);
+
+$opts = getopt('', ['joomla:', 'url:', 'php::', 'reset']);
+
+if (empty($opts['joomla']) || empty($opts['url'])) {
+    fwrite(STDERR, "Usage: php tests/Install/install-test.php --joomla=<site path> --url=<site url> [--php=<php binary>] [--reset]\n");
+    exit(2);
+}
+
+$root    = dirname(__DIR__, 2);
+$site    = rtrim(str_replace('\\', '/', $opts['joomla']), '/');
+$url     = rtrim($opts['url'], '/');
+$php     = $opts['php'] ?? PHP_BINARY;
+$reset   = isset($opts['reset']);
+final class Tally
+{
+    public static int $passed = 0;
+    public static int $failed = 0;
+}
+
+function check(bool $ok, string $label, string $detail = ''): void
+{
+    $ok ? Tally::$passed++ : Tally::$failed++;
+    echo ($ok ? '  [PASS] ' : '  [FAIL] ') . $label . ($detail !== '' ? ' — ' . $detail : '') . "\n";
+}
+
+function step(string $title): void
+{
+    echo "\n== {$title}\n";
+}
+
+/**
+ * Reads DB settings from configuration.php without executing it.
+ *
+ * @return array<string,string>
+ */
+function siteConfig(string $site): array
+{
+    $src = (string) file_get_contents($site . '/configuration.php');
+    $out = [];
+
+    foreach (['host', 'user', 'password', 'db', 'dbprefix'] as $key) {
+        if (!preg_match('/public \$' . $key . " = '((?:[^'\\\\]|\\\\.)*)';/", $src, $m)) {
+            throw new RuntimeException("Cannot read \${$key} from configuration.php");
+        }
+        $out[$key] = stripcslashes($m[1]);
+    }
+
+    return $out;
+}
+
+/** @return array{0:int,1:string} */
+function joomlaCli(string $php, string $site, string $args): array
+{
+    $cmd = escapeshellarg($php) . ' ' . escapeshellarg($site . '/cli/joomla.php') . ' ' . $args . ' -n --no-ansi 2>&1';
+    exec($cmd, $output, $code);
+
+    return [$code, implode("\n", $output)];
+}
+
+function buildZip(string $srcDir, string $out): void
+{
+    // Reuse build/build.php logic by invoking it on a given src tree.
+    $buildRoot = dirname($srcDir);
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($buildRoot . '/build/build.php') . ' 2>&1', $o, $code);
+
+    if ($code !== 0) {
+        throw new RuntimeException("Build failed:\n" . implode("\n", $o));
+    }
+
+    copy($buildRoot . '/dist/pkg_jsm.zip', $out);
+}
+
+function rcopy(string $from, string $to): void
+{
+    @mkdir($to, 0777, true);
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($from, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+
+    foreach ($it as $f) {
+        $target = $to . '/' . substr($f->getPathname(), strlen($from) + 1);
+        $f->isDir() ? @mkdir($target, 0777, true) : copy($f->getPathname(), $target);
+    }
+}
+
+/** @return array{0:int,1:string,2:string} */
+function httpStatus(string $url): array
+{
+    $ctx = stream_context_create(['http' => ['method' => 'GET', 'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 20]]);
+    @file_get_contents($url, false, $ctx);
+    $headers = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : $http_response_header;
+    $status  = isset($headers[0]) && preg_match('/\s(\d{3})\s?/', $headers[0], $m) ? (int) $m[1] : 0;
+    $loc     = '';
+    $cache   = '';
+
+    foreach ($headers as $h) {
+        if (stripos($h, 'Location:') === 0) {
+            $loc = trim(substr($h, 9));
+        }
+        if (stripos($h, 'Cache-Control:') === 0) {
+            $cache = trim(substr($h, 14));
+        }
+    }
+
+    return [$status, $loc, $cache];
+}
+
+$cfg = siteConfig($site);
+$p   = $cfg['dbprefix'];
+$db  = new mysqli($cfg['host'], $cfg['user'], $cfg['password'], $cfg['db']);
+$db->set_charset('utf8mb4');
+
+$one   = static fn (string $sql) => ($r = $db->query($sql)) && ($row = $r->fetch_row()) ? $row[0] : null;
+$extId = static fn (string $element) => $one("SELECT extension_id FROM {$p}extensions WHERE element = '" . $db->real_escape_string($element) . "'");
+$jsmTables = static fn (): int => (int) $one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '" . $db->real_escape_string(str_replace('_', '\\_', $p) . 'jsm\\_') . "%'");
+$schema = static fn () => $one("SELECT s.version_id FROM {$p}schemas s JOIN {$p}extensions e USING (extension_id) WHERE e.element = 'com_jsm'");
+$menus  = static fn (): int => (int) $one("SELECT COUNT(*) FROM {$p}menu WHERE client_id = 1 AND (link LIKE 'index.php?option=com_jsm%' OR link LIKE '%component=com_jsm%' OR link LIKE '%extension=com_jsm%')");
+
+$version = (string) simplexml_load_file($root . '/src/pkg_jsm.xml')->version;
+$work    = sys_get_temp_dir() . '/jsm-install-test-' . bin2hex(random_bytes(4));
+@mkdir($work, 0777, true);
+
+echo "JSM install lifecycle test — package {$version}\nSite: {$site} ({$url}), DB {$cfg['db']} prefix {$p}\n";
+
+// ---------------------------------------------------------------------------
+step('Build');
+$zip = $work . '/pkg_jsm.zip';
+buildZip($root . '/src', $zip);
+check(is_file($zip), 'pkg_jsm.zip built', (string) filesize($zip) . ' bytes');
+
+// ---------------------------------------------------------------------------
+if ($reset) {
+    step('Reset (destructive, test site only)');
+
+    if ($id = $extId('pkg_jsm')) {
+        joomlaCli($php, $site, 'extension:remove ' . (int) $id);
+    }
+
+    $db->query('SET FOREIGN_KEY_CHECKS = 0');
+    $res = $db->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '" . str_replace('_', '\\_', $p) . "jsm\\_%'");
+
+    foreach ($res->fetch_all() as [$t]) {
+        $db->query('DROP TABLE `' . $t . '`');
+    }
+
+    $db->query('SET FOREIGN_KEY_CHECKS = 1');
+    check($jsmTables() === 0, 'no #__jsm_* tables remain');
+}
+
+$cleanInstall = $jsmTables() === 0 && !$extId('com_jsm');
+
+// ---------------------------------------------------------------------------
+step($cleanInstall ? 'Clean install' : 'Install over existing JSM tables');
+[$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($zip));
+check($code === 0 && str_contains($out, 'installed successfully'), 'Joomla installer reports success', $code === 0 ? '' : $out);
+check((bool) $extId('com_jsm') && (bool) $extId('pkg_jsm'), 'com_jsm and pkg_jsm registered');
+check((int) $one("SELECT enabled FROM {$p}extensions WHERE element = 'com_jsm'") === 1, 'com_jsm enabled');
+check($jsmTables() === 18, '18 #__jsm_* tables', (string) $jsmTables());
+check((int) $one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%' AND (ENGINE <> 'InnoDB' OR TABLE_COLLATION NOT LIKE 'utf8mb4%')") === 0, 'all tables InnoDB + utf8mb4');
+check((int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%'") === 20, '20 foreign keys');
+check($schema() === $version, 'schema version recorded', (string) $schema());
+check($menus() === 4, '4 admin menu entries', (string) $menus());
+check((int) $one("SELECT COUNT(*) FROM {$p}assets WHERE name = 'com_jsm'") === 1, 'ACL asset created');
+
+foreach ([
+    'administrator/components/com_jsm/services/provider.php',
+    'administrator/components/com_jsm/access.xml',
+    'administrator/components/com_jsm/config.xml',
+    'administrator/components/com_jsm/language/th-TH/com_jsm.ini',
+    'components/com_jsm/src/Service/Router.php',
+    'components/com_jsm/src/Dispatcher/Dispatcher.php',
+    'components/com_jsm/tmpl/member/default.xml',
+    'components/com_jsm/language/th-TH/com_jsm.ini',
+    'media/com_jsm/joomla.asset.json',
+    'media/com_jsm/css/site.css',
+] as $file) {
+    check(is_file($site . '/' . $file), 'file deployed: ' . $file);
+}
+
+$assets = json_decode((string) file_get_contents($site . '/media/com_jsm/joomla.asset.json'), true);
+check(array_column($assets['assets'] ?? [], 'name') === ['com_jsm.admin', 'com_jsm.site'], 'Web Asset Manager registry lists com_jsm.admin and com_jsm.site');
+
+// ---------------------------------------------------------------------------
+step('HTTP: guest access to member portal');
+// Follow Joomla's own non-SEF -> SEF redirect, stop at the first redirect that leaves the JSM route.
+$next = $url . '/index.php?option=com_jsm&view=member';
+$hops = [];
+
+for ($i = 0; $i < 5; $i++) {
+    [$status, $location] = httpStatus($next);
+    $hops[] = $status . ' ' . $next;
+
+    if (!\in_array($status, [301, 302, 303, 307, 308], true) || $location === '') {
+        break;
+    }
+
+    $next = str_starts_with($location, 'http') ? $location : $url . '/' . ltrim($location, '/');
+
+    if (str_contains($location, 'com_users') || str_contains($location, 'login')) {
+        break;
+    }
+}
+
+check(str_contains($next, 'com_users') || str_contains($next, 'login'), 'guest is redirected to the Joomla login', implode(' -> ', $hops) . ' -> ' . $next);
+check(str_contains($next, 'return='), 'login redirect carries a return URL');
+[$status] = httpStatus($url . '/index.php?option=com_jsm&view=doesnotexist');
+check($status === 404 || $status === 500, 'unknown view is not served', (string) $status);
+
+// ---------------------------------------------------------------------------
+step('Upgrade with a probe migration');
+$marker = 'install-test-' . bin2hex(random_bytes(4));
+$db->query("INSERT INTO {$p}jsm_audit_logs (actor_type, action, entity_type, created) VALUES ('system', '{$marker}', 'install_test', UTC_TIMESTAMP())");
+
+$probeRoot = $work . '/probe';
+rcopy($root . '/src', $probeRoot . '/src');
+rcopy($root . '/build', $probeRoot . '/build');
+[$maj, $min, $pat] = array_map('intval', explode('.', $version)) + [0, 0, 0];
+$probeVersion = $maj . '.' . $min . '.' . ($pat + 1);
+
+foreach (['/src/com_jsm/jsm.xml', '/src/pkg_jsm.xml'] as $manifest) {
+    $xml = (string) file_get_contents($probeRoot . $manifest);
+    file_put_contents($probeRoot . $manifest, str_replace("<version>{$version}</version>", "<version>{$probeVersion}</version>", $xml));
+}
+
+file_put_contents(
+    $probeRoot . "/src/com_jsm/admin/sql/updates/mysql/{$probeVersion}.sql",
+    "ALTER TABLE `#__jsm_audit_logs` ADD INDEX `idx_install_probe` (`entity_type`, `action`);\n"
+);
+
+$probeZip = $work . '/pkg_jsm_probe.zip';
+buildZip($probeRoot . '/src', $probeZip);
+[$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($probeZip));
+check($code === 0, 'upgrade installer reports success', $code === 0 ? '' : $out);
+check($schema() === $probeVersion, 'schema advanced to ' . $probeVersion, (string) $schema());
+check((int) $one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}jsm_audit_logs' AND INDEX_NAME = 'idx_install_probe'") > 0, 'update SQL applied');
+check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'existing data kept across upgrade');
+check($menus() === 4, 'menu entries not duplicated', (string) $menus());
+
+// ---------------------------------------------------------------------------
+step('Uninstall');
+joomlaCli($php, $site, 'extension:remove ' . (int) $extId('com_jsm'));
+check((bool) $extId('com_jsm'), 'removing com_jsm alone is blocked (blockChildUninstall)');
+
+[$code, $out] = joomlaCli($php, $site, 'extension:remove ' . (int) $extId('pkg_jsm'));
+check($code === 0 && !$extId('pkg_jsm') && !$extId('com_jsm'), 'package uninstalled', $code === 0 ? '' : $out);
+check(str_contains($out, 'were kept'), 'retention warning shown');
+check($menus() === 0, 'admin menu entries removed');
+check(!is_dir($site . '/administrator/components/com_jsm') && !is_dir($site . '/components/com_jsm') && !is_dir($site . '/media/com_jsm'), 'component and media files removed');
+check($jsmTables() === 18, 'all 18 tables retained');
+check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'data retained');
+
+// ---------------------------------------------------------------------------
+step('Reinstall over retained data');
+$db->query("ALTER TABLE {$p}jsm_audit_logs DROP INDEX idx_install_probe");
+[$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($zip));
+check($code === 0, 'reinstall succeeds', $code === 0 ? '' : $out);
+check($schema() === $version, 'schema version ' . $version, (string) $schema());
+check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'retained data visible after reinstall');
+$db->query("DELETE FROM {$p}jsm_audit_logs WHERE action = '{$marker}'");
+
+// ---------------------------------------------------------------------------
+echo "\nResult: " . Tally::$passed . ' passed, ' . Tally::$failed . " failed\n";
+exit(Tally::$failed === 0 ? 0 : 1);

@@ -1,14 +1,19 @@
 {
-  "$schema": "https://developer.joomla.org/schemas/json-schema/web_assets.json",
-  "name": "com_jsm",
-  "version": "1.0.0",
-  "description": "JSM assets",
-  "license": "GPL-2.0-or-later",
-  "assets": [
-    {
-      "name": "com_jsm.admin",
-      "type": "style",
-      "uri": "com_jsm/admin.css"
-    }
-  ]
+    "$schema": "https://developer.joomla.org/schemas/json-schema/web_assets.json",
+    "name": "com_jsm",
+    "version": "1.0.0",
+    "description": "JSM assets",
+    "license": "GPL-2.0-or-later",
+    "assets": [
+        {
+            "name": "com_jsm.admin",
+            "type": "style",
+            "uri": "com_jsm/admin.css"
+        },
+        {
+            "name": "com_jsm.site",
+            "type": "style",
+            "uri": "com_jsm/site.css"
+        }
+    ]
 }

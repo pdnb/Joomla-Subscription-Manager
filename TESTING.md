@@ -22,8 +22,9 @@ minimal `jt_users` stand-in. If MySQL can't be reached, they are skipped.
 | Output escaping and secret redaction | `JsmHtmlTest` |
 | Dashboard figures on real rows: revenue exclusions, net refunds, site-timezone month, grace counted as active | `DashboardStatsServiceTest` |
 | Audit log persistence, redaction, SQL injection stored literally, FK protection of history | `AuditLogServiceTest` |
+| Member data isolation (no other user's rows; suspended member is not entitled; guest id rejected) | `MemberPortalServiceTest` |
 
-Last run: 36 tests, 101 assertions, all passing on PHP 8.5.13 and PHP 8.3.13 with MySQL 8.4.13. PHPStan
+Last run: 41 tests, 114 assertions, all passing on PHP 8.5.13 and PHP 8.3.13 with MySQL 8.4.13. PHPStan
 level 6 reports no errors.
 
 ## Live install verification (Joomla 6.0.3, PHP 8.3.13, MySQL 8.4.13, nginx), 2026-12-10
@@ -42,8 +43,35 @@ package was installed with `php cli/joomla.php extension:install --path=dist/pkg
 | Uninstall package | ✅ Code, media, menu items and asset removed. **All 18 tables and their rows kept.** The retention warning is shown |
 | Reinstall over retained tables | ✅ Installs, and the dashboard shows the existing data again |
 
-To repeat on another Joomla 6 site: build, then run `php cli/joomla.php extension:install --path=<abs path to pkg_jsm.zip>`,
-then `extension:remove <pkg extension_id>`.
+## Automated installation test
+
+```
+php tests/Install/install-test.php --joomla=D:/laragon/www/joomla --url=http://joomla.test \
+    --php=D:/laragon/bin/php/php-8.3.13-Win32-vs16-x64/php.exe --reset
+```
+
+The script drives the Joomla CLI and checks the database, the deployed files and HTTP responses:
+
+1. Build `pkg_jsm.zip`.
+2. With `--reset`: uninstall, then **drop every `#__jsm_*` table**. Use this on a disposable test site only.
+3. Clean install: extension rows enabled, 18 InnoDB/utf8mb4 tables, 20 FKs, schema version, 4 admin menu
+   entries, ACL asset, admin and site files including th-TH, and Web Asset registry entries.
+4. HTTP: a guest opening the member page is redirected (via Joomla's SEF redirect) to the login with a
+   return URL, and an unknown view returns 404.
+5. Upgrade: a temporary build one patch version higher, with a probe migration. Checks that the schema
+   version advances, the SQL is applied, data is kept and menus aren't duplicated.
+6. Uninstall: removing `com_jsm` alone is blocked. Removing the package removes code, media and menus,
+   keeps all 18 tables and their data, and shows the retention warning.
+7. Reinstall over the retained data.
+
+It exits with code 0 only if every check passes. Last run (2026-12-10, Joomla 6.0.3 / PHP 8.3.13 /
+MySQL 8.4.13): **40 passed, 0 failed** with `--reset`, and 39 passed, 0 failed without it (the
+reset-only check is skipped).
+
+Also checked by hand in a browser: the logged-in member page shows the status and subscriptions, the
+response is `no-store`, `com_jsm.site` CSS loads through the Web Asset Manager, and the page title is
+correct without a menu item. The th-TH strings were checked for parse errors and key parity with en-GB,
+but weren't viewed in the browser because the Thai language pack isn't installed on the test site.
 
 Caveat: when you reinstall after an uninstall, Joomla records the schema version of the package you install.
 Reinstall the same or a newer version than the one that created the tables.

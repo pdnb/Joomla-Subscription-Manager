@@ -12,6 +12,8 @@ namespace Jsm\Component\Jsm\Administrator\Extension;
 use Jsm\Component\Jsm\Administrator\Service\ServiceFactory;
 use Joomla\CMS\Categories\CategoryServiceInterface;
 use Joomla\CMS\Categories\CategoryServiceTrait;
+use Joomla\CMS\Component\Router\RouterServiceInterface;
+use Joomla\CMS\Component\Router\RouterServiceTrait;
 use Joomla\CMS\Extension\MVCComponent;
 
 // phpcs:disable PSR1.Files.SideEffects
@@ -22,9 +24,10 @@ use Joomla\CMS\Extension\MVCComponent;
  * JSM component. Exposes business services to controllers, models and plugins via
  * Factory::getApplication()->bootComponent('com_jsm')->getServices().
  */
-class JsmComponent extends MVCComponent implements CategoryServiceInterface
+class JsmComponent extends MVCComponent implements CategoryServiceInterface, RouterServiceInterface
 {
     use CategoryServiceTrait;
+    use RouterServiceTrait;
 
     private ?ServiceFactory $services = null;
 
