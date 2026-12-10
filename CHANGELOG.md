@@ -16,4 +16,5 @@
 
 ### Notes
 - Data is kept on uninstall. No uninstall SQL ships.
-- Not yet verified: install, upgrade and uninstall on a live Joomla 6 site.
+- Verified on a live Joomla 6.0.3 site: clean install, admin pages, upgrade migration, uninstall with data
+  retained, and reinstall (see TESTING.md).

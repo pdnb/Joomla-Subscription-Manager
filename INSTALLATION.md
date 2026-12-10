@@ -24,7 +24,8 @@ Install the newer `pkg_jsm.zip` over the existing one. `method="upgrade"` keeps 
 
 Uninstalling the package removes code, menus and options, but **it does not drop any `#__jsm_*` table**. JSM
 ships no uninstall SQL, so orders, payments, transactions, invoices and audit logs survive. If you reinstall,
-JSM uses the same tables again.
+JSM uses the same tables again. Reinstall the same or a newer version than the one that created them:
+Joomla records the schema version of the package you install.
 
 ### Destructive cleanup (irreversible)
 
