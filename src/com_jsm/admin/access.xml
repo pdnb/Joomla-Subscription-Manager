@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<access component="com_jsm">
+	<section name="component">
+		<action name="core.admin" title="JACTION_ADMIN" />
+		<action name="core.options" title="JACTION_OPTIONS" />
+		<action name="core.manage" title="JACTION_MANAGE" />
+		<action name="core.create" title="JACTION_CREATE" />
+		<action name="core.edit" title="JACTION_EDIT" />
+		<action name="core.edit.state" title="JACTION_EDITSTATE" />
+		<action name="core.delete" title="JACTION_DELETE" />
+		<action name="jsm.member.manage" title="COM_JSM_ACTION_MEMBER_MANAGE" description="COM_JSM_ACTION_MEMBER_MANAGE_DESC" />
+		<action name="jsm.subscription.manage" title="COM_JSM_ACTION_SUBSCRIPTION_MANAGE" description="COM_JSM_ACTION_SUBSCRIPTION_MANAGE_DESC" />
+		<action name="jsm.payment.approve" title="COM_JSM_ACTION_PAYMENT_APPROVE" description="COM_JSM_ACTION_PAYMENT_APPROVE_DESC" />
+		<action name="jsm.payment.refund" title="COM_JSM_ACTION_PAYMENT_REFUND" description="COM_JSM_ACTION_PAYMENT_REFUND_DESC" />
+		<action name="jsm.reports.view" title="COM_JSM_ACTION_REPORTS_VIEW" description="COM_JSM_ACTION_REPORTS_VIEW_DESC" />
+		<action name="jsm.export" title="COM_JSM_ACTION_EXPORT" description="COM_JSM_ACTION_EXPORT_DESC" />
+	</section>
+	<section name="category">
+		<action name="core.create" title="JACTION_CREATE" />
+		<action name="core.delete" title="JACTION_DELETE" />
+		<action name="core.edit" title="JACTION_EDIT" />
+		<action name="core.edit.state" title="JACTION_EDITSTATE" />
+	</section>
+</access>

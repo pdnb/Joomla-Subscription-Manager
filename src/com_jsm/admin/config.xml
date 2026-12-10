@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config>
+	<help key="JSM_Options" />
+	<inlinehelp button="show"/>
+	<fieldset name="general" label="COM_JSM_CONFIG_GENERAL">
+		<field name="default_currency" type="text" label="COM_JSM_CONFIG_DEFAULT_CURRENCY"
+			default="THB" maxlength="3" pattern="[A-Z]{3}" required="true" filter="string" validate="regex" />
+		<field name="grace_days" type="number" label="COM_JSM_CONFIG_GRACE_DAYS"
+			description="COM_JSM_CONFIG_GRACE_DAYS_DESC" default="3" min="0" max="365" filter="integer" />
+		<field name="order_expiry_hours" type="number" label="COM_JSM_CONFIG_ORDER_EXPIRY_HOURS"
+			default="72" min="1" max="720" filter="integer" />
+		<field name="order_number_prefix" type="text" label="COM_JSM_CONFIG_ORDER_PREFIX"
+			default="JSM" maxlength="8" pattern="[A-Z0-9]{1,8}" filter="string" validate="regex" />
+		<field name="invoice_number_prefix" type="text" label="COM_JSM_CONFIG_INVOICE_PREFIX"
+			default="INV" maxlength="8" pattern="[A-Z0-9]{1,8}" filter="string" validate="regex" />
+	</fieldset>
+	<fieldset name="dashboard" label="COM_JSM_CONFIG_DASHBOARD">
+		<field name="dashboard_upcoming_days" type="number" label="COM_JSM_CONFIG_UPCOMING_DAYS"
+			default="14" min="1" max="365" filter="integer" />
+		<field name="dashboard_list_limit" type="number" label="COM_JSM_CONFIG_LIST_LIMIT"
+			default="10" min="1" max="50" filter="integer" />
+	</fieldset>
+	<fieldset name="storage" label="COM_JSM_CONFIG_STORAGE">
+		<field name="private_storage_path" type="text" label="COM_JSM_CONFIG_STORAGE_PATH"
+			description="COM_JSM_CONFIG_STORAGE_PATH_DESC" default="" filter="path" />
+		<field name="slip_max_size_kb" type="number" label="COM_JSM_CONFIG_SLIP_MAX_KB"
+			default="5120" min="100" max="20480" filter="integer" />
+	</fieldset>
+	<fieldset name="permissions" label="JCONFIG_PERMISSIONS_LABEL" description="JCONFIG_PERMISSIONS_DESC">
+		<field name="rules" type="rules" label="JCONFIG_PERMISSIONS_LABEL" validate="rules" filter="rules" component="com_jsm" section="component" />
+	</fieldset>
+</config>

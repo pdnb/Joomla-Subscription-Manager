@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Jsm\Tests\Integration;
+
+use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseFactory;
+use Joomla\Database\DatabaseInterface;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Loads the real install SQL into an isolated MySQL database (prefix jt_) for every test class.
+ * Skips if MySQL is unreachable.
+ */
+abstract class DatabaseTestCase extends TestCase
+{
+    protected static DatabaseInterface $db;
+
+    public static function setUpBeforeClass(): void
+    {
+        $name = (string) getenv('JSM_TEST_DB_NAME');
+
+        if (!preg_match('/^[a-z0-9_]+_test$/', $name)) {
+            self::fail('JSM_TEST_DB_NAME must end with _test to protect real databases');
+        }
+
+        try {
+            $server = new \mysqli((string) getenv('JSM_TEST_DB_HOST'), (string) getenv('JSM_TEST_DB_USER'), (string) getenv('JSM_TEST_DB_PASS'));
+        } catch (\mysqli_sql_exception $e) {
+            self::markTestSkipped('MySQL not available: ' . $e->getMessage());
+        }
+
+        $server->query('DROP DATABASE IF EXISTS `' . $name . '`');
+        $server->query('CREATE DATABASE `' . $name . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+        $server->close();
+
+        /** @var DatabaseDriver $db */
+        $db = (new DatabaseFactory())->getDriver('mysqli', [
+            'host'     => (string) getenv('JSM_TEST_DB_HOST'),
+            'user'     => (string) getenv('JSM_TEST_DB_USER'),
+            'password' => (string) getenv('JSM_TEST_DB_PASS'),
+            'database' => $name,
+            'prefix'   => 'jt_',
+        ]);
+
+        // Minimal stand-in for Joomla's #__users (identity table owned by Joomla core).
+        $db->setQuery('CREATE TABLE `jt_users` (`id` int NOT NULL AUTO_INCREMENT, `name` varchar(400) NOT NULL, `email` varchar(100) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')->execute();
+
+        $sql = (string) file_get_contents(dirname(__DIR__, 2) . '/src/com_jsm/admin/sql/install.mysql.utf8.sql');
+
+        foreach (DatabaseDriver::splitSql($sql) as $statement) {
+            if (trim($statement) !== '' && !str_starts_with(trim($statement), '--')) {
+                $db->setQuery($db->replacePrefix($statement))->execute();
+            }
+        }
+
+        static::$db = $db;
+    }
+
+    /** @param array<string,scalar|null> $row */
+    protected static function insert(string $table, array $row): int
+    {
+        $obj = (object) $row;
+        static::$db->insertObject($table, $obj, 'id');
+
+        return (int) $obj->id;
+    }
+}

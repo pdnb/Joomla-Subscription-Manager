@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="component" method="upgrade">
+	<name>com_jsm</name>
+	<author>JSM Project</author>
+	<creationDate>2026-12</creationDate>
+	<copyright>(C) 2026 JSM Project</copyright>
+	<license>GNU General Public License version 2 or later</license>
+	<version>1.0.0</version>
+	<description>COM_JSM_XML_DESCRIPTION</description>
+	<namespace path="src">Jsm\Component\Jsm</namespace>
+	<scriptfile>script.php</scriptfile>
+
+	<install>
+		<sql>
+			<file driver="mysql" charset="utf8">sql/install.mysql.utf8.sql</file>
+		</sql>
+	</install>
+	<!-- No <uninstall><sql>: financial history is retained on uninstall. See INSTALLATION.md. -->
+	<update>
+		<schemas>
+			<schemapath type="mysql">sql/updates/mysql</schemapath>
+		</schemas>
+	</update>
+
+	<media destination="com_jsm" folder="media">
+		<filename>joomla.asset.json</filename>
+		<folder>css</folder>
+	</media>
+
+	<administration>
+		<menu img="class:credit-card">COM_JSM</menu>
+		<submenu>
+			<menu link="option=com_jsm&amp;view=dashboard" view="dashboard">COM_JSM_SUBMENU_DASHBOARD</menu>
+			<menu link="option=com_categories&amp;extension=com_jsm" view="categories">COM_JSM_SUBMENU_PLAN_CATEGORIES</menu>
+			<menu link="option=com_config&amp;view=component&amp;component=com_jsm">COM_JSM_SUBMENU_CONFIGURATION</menu>
+		</submenu>
+		<files folder="admin">
+			<filename>access.xml</filename>
+			<filename>config.xml</filename>
+			<folder>language</folder>
+			<folder>services</folder>
+			<folder>sql</folder>
+			<folder>src</folder>
+			<folder>tmpl</folder>
+		</files>
+	</administration>
+</extension>

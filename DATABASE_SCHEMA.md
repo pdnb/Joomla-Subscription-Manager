@@ -1,0 +1,36 @@
+# Database Schema (v1.0.0)
+
+The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
+Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
+with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP enums.
+
+| # | Table | Purpose | Key constraints |
+|---|---|---|---|
+| 1 | `#__jsm_plans` | Plan definitions: type, price, interval, trial, lifetime, grace override | UNIQUE alias; `catid` → com_categories |
+| 2 | `#__jsm_plan_features` | Feature bullet list per plan | FK plan CASCADE |
+| 3 | `#__jsm_plan_access` | Which plans grant which resource (article, category, download, menu, module) | UNIQUE (plan, type, resource); FK plan CASCADE |
+| 4 | `#__jsm_members` | Billing and profile extras, 1:1 with `#__users` | UNIQUE user_id (no FK to `#__users`, by design) |
+| 5 | `#__jsm_orders` | Orders: new, renewal, upgrade, downgrade | UNIQUE order_number; FK member, subscription, coupon, method RESTRICT |
+| 6 | `#__jsm_order_items` | **Price and plan snapshot** at order time | FK order, plan RESTRICT |
+| 7 | `#__jsm_subscriptions` | Subscription state. `status` and `auto_renew_status` are separate columns. `version` is used for optimistic locking. | FK member, plan RESTRICT |
+| 8 | `#__jsm_subscription_history` | Every state change, with actor and reason | UNIQUE (payment_id, action) blocks duplicate activation from one payment |
+| 9 | `#__jsm_payments` | Payment attempts, slip metadata, verification | UNIQUE payment_number, idempotency_key, (provider, provider_reference) |
+| 10 | `#__jsm_transactions` | Money movements: charge, refund, adjustment, chargeback | UNIQUE (provider, provider_reference, type) |
+| 11 | `#__jsm_payment_methods` | Enabled methods, mapped to plugins | UNIQUE plugin |
+| 12 | `#__jsm_coupons` | Percent or fixed discounts, date window, limits, applicable plans (JSON) | UNIQUE code |
+| 13 | `#__jsm_coupon_usages` | Reserved, applied or released usage per order | UNIQUE (coupon, order) |
+| 14 | `#__jsm_access_rules` | Restriction mode (full, preview, hide), preview length and message per resource | UNIQUE (type, resource) |
+| 15 | `#__jsm_invoices` | Issued invoices with a billing snapshot | UNIQUE invoice_number, (order, payment) |
+| 16 | `#__jsm_notifications` | Outgoing mail queue with retry | UNIQUE dedupe_key |
+| 17 | `#__jsm_webhook_events` | Raw provider events for replay protection and audit | UNIQUE (provider, event_id) |
+| 18 | `#__jsm_audit_logs` | Append-only audit trail (secrets redacted) | Indexed by entity, action and created |
+
+## Revenue definition
+
+Recognised revenue = `SUM(amount - refunded_amount)` over `#__jsm_payments` whose status is `succeeded` or
+`partially_refunded`, grouped by currency and dated by `paid_at`.
+
+## Migrations
+
+Each future version adds `sql/updates/mysql/<version>.sql`. Phase 5 will add the protected-download tables
+this way.

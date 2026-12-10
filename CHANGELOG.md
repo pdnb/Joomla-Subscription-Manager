@@ -1,0 +1,19 @@
+# Changelog
+
+## [1.0.0-phase1] - 2026-12-10
+
+### Added
+- Package `pkg_jsm` with component `com_jsm`. The installer checks for PHP ≥ 8.3 and Joomla 6.x.
+- Install schema with 18 tables, plus the schema update path `sql/updates/mysql`.
+- Domain: `SubscriptionStatus`, `AutoRenewStatus`, `OrderStatus`, `OrderType`, `PaymentStatus`, `PlanType`,
+  `Money`, `Clock`/`SystemClock`/`FrozenClock`, `DateRange`.
+- Services: `AuditLogService`, `DashboardStatsService`, `ServiceFactory`.
+- Admin dashboard with live statistics. The admin menu has Dashboard, Plan Categories (com_categories) and
+  Configuration.
+- ACL actions: member, subscription, payment approve, payment refund, reports and export.
+- en-GB and th-TH language files.
+- PHPUnit unit and integration suites, PHPStan level 6, and the build script.
+
+### Notes
+- Data is kept on uninstall. No uninstall SQL ships.
+- Not yet verified: install, upgrade and uninstall on a live Joomla 6 site.

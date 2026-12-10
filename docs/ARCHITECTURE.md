@@ -1,0 +1,93 @@
+# JSM Technical Architecture
+
+## Package layout
+
+```
+src/
+  pkg_jsm.xml, pkg_script.php      package manifest + PHP/Joomla version gate
+  com_jsm/                          core component (admin + site + media)
+    jsm.xml, script.php
+    admin/
+      access.xml, config.xml
+      services/provider.php         DI bootstrap (site + admin)
+      sql/install.mysql.utf8.sql    18 tables
+      sql/updates/mysql/*.sql       schema migrations (one file per version)
+      src/Domain/                   enums + value objects, no Joomla dependency
+      src/Service/                  business services (DB via DatabaseInterface only)
+      src/Controller, Model, View   thin MVC layer
+      tmpl/, language/
+    site/                           member portal (Phase 2+)
+    media/                          joomla.asset.json, css, js
+  plg_system_jsm/                   route guard, cache bypass, menu/module filters (Phase 5)
+  plg_content_jsm/                  article restriction (Phase 5)
+  plg_task_jsm/                     scheduled jobs (Phase 6)
+  plg_jsmpayment_{bank,promptpay,gateway}/   payment adapters (Phase 4)
+build/build.php                     produces dist/pkg_jsm.zip
+tests/Unit, tests/Integration       PHPUnit (integration runs on real MySQL)
+```
+
+Namespaces: `Jsm\Component\Jsm\Administrator\…`, `Jsm\Component\Jsm\Site\…`, `Jsm\Plugin\<Group>\<Name>\…`.
+
+## Layers
+
+| Layer | Responsibility | Rules |
+|---|---|---|
+| Domain (`src/Domain`) | Status enums with transition tables, `Money` (integer minor units), `Clock` | Pure PHP, fully unit-tested, no I/O |
+| Services (`src/Service`) | Business operations: dashboard stats, audit log, later subscription/payment/access services | Receive `DatabaseInterface` + `Clock` by constructor; all writes in transactions; prepared statements only |
+| MVC | Controllers check ACL + CSRF, call services, redirect. Views render. Models are read-side adapters | No business rules in controllers or templates |
+| Plugins | Translate Joomla events into service calls | Built with the J6 constructor pattern (see COMPATIBILITY.md) |
+
+Services are obtained from the component (`JsmComponent::getServices()`), which builds them from the
+component's DI container, so plugins and controllers share one implementation.
+
+## Key decisions
+
+1. **Users** — `#__users` is the identity table. `#__jsm_members` holds only billing/profile extras, 1:1 by `user_id`.
+   No FK to `#__users` (Joomla's user deletion must not be blocked); the system plugin handles `onUserAfterDelete`.
+2. **Status values** — stored as `VARCHAR(32)`, validated by PHP backed enums. No DB `ENUM`.
+3. **Money** — `DECIMAL(15,2)` + `CHAR(3)` currency in DB; `Money` value object with integer minor units in PHP.
+   No floats in calculations.
+4. **Time** — all DATETIME columns are UTC. Conversion to the Joomla site timezone happens only at presentation
+   and when computing calendar boundaries (e.g. "this month"), via `Clock` + `DateRange`.
+5. **History** — orders, order items (price snapshot), payments, transactions, invoices and audit logs use FK
+   `ON DELETE RESTRICT`. Plans with orders cannot be hard-deleted; they are unpublished/archived.
+6. **Idempotency** — `payments.idempotency_key` UNIQUE, `webhook_events (provider, event_id)` UNIQUE,
+   `transactions (provider, provider_reference, type)` UNIQUE, `subscriptions.version` for optimistic locking.
+7. **Subscription vs auto-renew** — `subscriptions.status` and `subscriptions.auto_renew_status` are separate columns.
+8. **Revenue definition** — recognised paid revenue = `SUM(amount - refunded_amount)` over payments in
+   `succeeded` or `partially_refunded`, grouped by currency, dated by `paid_at`. Pending, failed, rejected,
+   cancelled, expired and fully refunded payments are excluded.
+9. **Uninstall** — no uninstall SQL; data is retained. See INSTALLATION.md.
+10. **Plan categories** — native `com_categories` with `extension=com_jsm` (no custom table).
+11. **Email templates** — native `com_mails` templates (Phase 6).
+
+## Subscription state machine
+
+```
+pending ──► active ◄──► grace ──► expired
+   │          │  ▲         │         │
+   │          ▼  │         ▼         │ (renewal)
+   │       suspended ──────┴────► active
+   ▼
+failed / cancelled (terminal)
+```
+
+Exact allowed transitions: `SubscriptionStatus::canTransitionTo()` (unit-tested). Entitlement is granted only in
+`active` and `grace`.
+
+## ACL actions (`access.xml`)
+
+Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscription.manage`, `jsm.member.manage`,
+`jsm.reports.view`, `jsm.export`.
+
+## Phase plan
+
+| Phase | Scope |
+|---|---|
+| 1 | Component skeleton, full schema, domain enums/value objects, audit log + dashboard services, admin dashboard, ACL, config, build + tests |
+| 2 | Plans (+ features, access), plan categories, members, frontend plan list/detail |
+| 3 | Subscription service + state transition service, orders, checkout, coupons |
+| 4 | `PaymentGatewayInterface`, bank / PromptPay / gateway plugins, webhooks, slip storage |
+| 5 | `SubscriptionAccessService`, content/system plugins, downloads, cache safety |
+| 6 | Renewal orders, task plugin, notifications via com_mails |
+| 7 | Reports, CSV, full test pass, docs, release ZIP |

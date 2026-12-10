@@ -1,0 +1,14 @@
+# Joomla CMS classes are resolved from a local Joomla 6 install (read-only).
+# Override with: JOOMLA6_PATH=/path/to/joomla vendor/bin/phpstan
+parameters:
+    level: 6
+    paths:
+        - src/com_jsm/admin/src
+        - src/com_jsm/admin/services
+        - tests
+    scanDirectories:
+        - %env.JOOMLA6_PATH%/libraries/src
+        - %env.JOOMLA6_PATH%/administrator/components/com_scheduler/src
+        - %env.JOOMLA6_PATH%/libraries/vendor/joomla
+    excludePaths:
+        - tests/bootstrap.php

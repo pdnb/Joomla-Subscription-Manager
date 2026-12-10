@@ -1,0 +1,45 @@
+# Installation
+
+## Requirements
+
+* Joomla 6.0 or later (6.x only; the installer refuses 5.x and 7.x)
+* PHP 8.3 or later
+* MySQL 8.0+ or MariaDB 10.4+ with InnoDB
+
+## Install
+
+1. Build the package with `php build/build.php`, or use a released `pkg_jsm.zip`.
+2. In Joomla, go to **System → Install → Extensions** and upload `pkg_jsm.zip`.
+3. Open **Components → Subscription Manager**.
+4. Open **Options** and set the default currency and grace period. Under **Permissions**, grant
+   **Approve Payments** only to your payment officers' group.
+
+## Upgrade
+
+Install the newer `pkg_jsm.zip` over the existing one. `method="upgrade"` keeps your data. Joomla runs every
+`sql/updates/mysql/<version>.sql` newer than the recorded schema version. Check the result in
+**System → Database**.
+
+## Uninstall: data is retained
+
+Uninstalling the package removes code, menus and options, but **it does not drop any `#__jsm_*` table**. JSM
+ships no uninstall SQL, so orders, payments, transactions, invoices and audit logs survive. If you reinstall,
+JSM uses the same tables again.
+
+### Destructive cleanup (irreversible)
+
+Only do this after you have exported and archived your financial records, and only if your legal and
+accounting retention obligations allow it. Back up the database first, then run this in your SQL client
+(replace `jos_` with your prefix):
+
+```sql
+SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS jos_jsm_audit_logs, jos_jsm_webhook_events, jos_jsm_notifications, jos_jsm_invoices,
+  jos_jsm_access_rules, jos_jsm_coupon_usages, jos_jsm_transactions, jos_jsm_payments, jos_jsm_order_items,
+  jos_jsm_orders, jos_jsm_coupons, jos_jsm_subscription_history, jos_jsm_subscriptions, jos_jsm_payment_methods,
+  jos_jsm_members, jos_jsm_plan_access, jos_jsm_plan_features, jos_jsm_plans;
+SET FOREIGN_KEY_CHECKS = 1;
+DELETE FROM jos_schemas WHERE extension_id NOT IN (SELECT extension_id FROM jos_extensions);
+```
+
+Also delete the private storage folder (see CONFIGURATION.md), which holds payment slips.
