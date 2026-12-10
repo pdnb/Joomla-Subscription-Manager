@@ -56,5 +56,11 @@ $plan = $this->plan;
         </ul>
     <?php endif; ?>
 
+    <p class="jsm-plan-cta">
+        <a class="btn btn-primary btn-lg" href="<?php echo Route::_('index.php?option=com_jsm&view=checkout&plan_id=' . (int) $plan->id); ?>">
+            <?php echo Text::_((int) $plan->trial_days > 0 ? 'COM_JSM_START_TRIAL' : 'COM_JSM_SUBSCRIBE'); ?>
+        </a>
+    </p>
+
     <p><a href="<?php echo Route::_('index.php?option=com_jsm&view=plans'); ?>">&larr; <?php echo Text::_('COM_JSM_BACK_TO_PLANS'); ?></a></p>
 </div>

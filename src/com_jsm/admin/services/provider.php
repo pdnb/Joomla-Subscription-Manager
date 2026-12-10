@@ -10,7 +10,9 @@
 use Jsm\Component\Jsm\Administrator\Domain\SystemClock;
 use Jsm\Component\Jsm\Administrator\Extension\JsmComponent;
 use Jsm\Component\Jsm\Administrator\Service\ServiceFactory;
+use Jsm\Component\Jsm\Administrator\Service\Settings;
 use Joomla\CMS\Categories\CategoryFactoryInterface;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Dispatcher\ComponentDispatcherFactoryInterface;
 use Joomla\CMS\Extension\ComponentInterface;
 use Joomla\CMS\Extension\Service\Provider\CategoryFactory;
@@ -33,7 +35,11 @@ return new class () implements ServiceProviderInterface {
 
         $container->set(
             ServiceFactory::class,
-            static fn (Container $c) => new ServiceFactory($c->get(DatabaseInterface::class), new SystemClock())
+            static fn (Container $c) => new ServiceFactory(
+                $c->get(DatabaseInterface::class),
+                new SystemClock(),
+                static fn (): Settings => Settings::fromParams(ComponentHelper::getParams('com_jsm'))
+            )
         );
 
         $container->set(

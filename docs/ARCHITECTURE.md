@@ -38,7 +38,7 @@ Namespaces: `Jsm\Component\Jsm\Administrator\…`, `Jsm\Component\Jsm\Site\…`,
 | Layer | Responsibility | Rules |
 |---|---|---|
 | Domain (`src/Domain`) | Status enums with transition tables, `Money` (integer minor units), `Clock` | Pure PHP, fully unit-tested, no I/O |
-| Services (`src/Service`) | Business operations: dashboard stats, audit log, later subscription/payment/access services | Receive `DatabaseInterface` + `Clock` by constructor; all writes in transactions; prepared statements only |
+| Services (`src/Service`) | Business operations: dashboard stats, audit log, plans, members, checkout, orders, subscriptions, coupons; later payment/access services | Receive `DatabaseInterface` + `Clock` by constructor; all writes in transactions; prepared statements only |
 | MVC | Controllers check ACL + CSRF, call services, redirect. Views render. Models are read-side adapters | No business rules in controllers or templates |
 | Plugins | Translate Joomla events into service calls | Built with the J6 constructor pattern (see COMPATIBILITY.md) |
 
@@ -92,6 +92,25 @@ Exact allowed transitions: `SubscriptionStatus::canTransitionTo()` (unit-tested)
 Joomla MVC classes are adapters: `PlanModel`/`MemberModel` delegate saves to the services and translate
 domain exceptions (`ValidationException`, `StateConflictException`, `NotFoundException`) into Joomla errors.
 
+## Phase 3 services (billing)
+
+| Service | Responsibility |
+|---|---|
+| `TransactionRunner` | One transaction per business operation; nested `run()` joins the outer one (MySQL `transactionStart()` would otherwise commit it); `lock()` = `SELECT … FOR UPDATE` by id |
+| `CheckoutService` | `quote`, `placeOrder`, `renew`, `issueRenewalOrder`, `previewPlanChange`, `changePlan`. Reads only plan id, coupon code and auto-renew from the request; prices from the database |
+| `OrderService` | Order + snapshot item creation (`PREFIX-%06d` numbers), close/cancel/expire (releases coupon, fails a pending new subscription), owner-scoped reads |
+| `OrderFulfilmentService` | The **only** path to activation: `onPaymentSucceeded` (payment succeeded, same order, exact amount and currency, idempotent) and `fulfilZeroTotal` |
+| `SubscriptionService` | `createPending`, `applyPaidOrder` (new, renewal, upgrade, downgrade), member actions, admin actions with optimistic locking, `processLifecycle` (grace, expiry, period-end cancellation), renewal-failure counting |
+| `CouponService` | Admin CRUD with locked terms once used, `lockAndPrice`, usage ledger `reserve → apply / release` |
+| `BillingMaintenanceService` | `expireDue` + `processLifecycle` + issuing due renewal orders, audited as one run |
+| `Settings` | Typed, clamped component options (currency, grace, order expiry, prefix, renewal lead time, max attempts) |
+
+Domain additions: `PlanTerms` (snapshot of billing terms, period arithmetic with billing-day anchor),
+`Proration`, `CouponRule`, `CouponDefinition`.
+
+Lock order everywhere: member → subscription → order → coupon → payment. Site controllers build the `Buyer`
+(user id, view levels, language, IP) from the session only (`Site\Helper\CurrentBuyer`).
+
 ## ACL actions (`access.xml`)
 
 Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscription.manage`, `jsm.member.manage`,
@@ -103,7 +122,7 @@ Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscriptio
 |---|---|
 | 1 | Component skeleton (admin + site MVC, router, dispatcher), full schema, domain enums/value objects, audit log, dashboard and member-portal services, admin dashboard, read-only member dashboard, ACL, config, Web Asset Manager, build, unit/integration/install tests |
 | 2 ✅ | Plans + features, plan categories, members (list, detail, profile, suspend, CSV), Joomla user integration plugin, frontend plan list/detail, billing profile. Plan → resource access mapping moved to Phase 5 with the access engine that uses it |
-| 3 | Subscription service + state transition service, orders, checkout, coupons |
+| 3 ✅ | Subscription service and state transitions, orders with price snapshots, checkout, coupons, one-time billing, manual renewal, recurring renewal-order workflow, grace period, cancellation, plan changes; admin subscriptions/orders/coupons; member checkout, orders and actions |
 | 4 | `PaymentGatewayInterface`, bank / PromptPay / gateway plugins, webhooks, slip storage |
 | 5 | `SubscriptionAccessService`, content/system plugins, downloads, cache safety |
 | 6 | Renewal orders, task plugin, notifications via com_mails |

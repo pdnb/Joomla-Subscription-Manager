@@ -34,7 +34,7 @@ class DisplayController extends BaseController
         $id     = $this->input->getInt('id');
 
         // Same guard as core components: the edit layout is only reachable through the edit task.
-        if (\in_array($view, ['plan', 'member'], true) && $layout === 'edit' && !$this->checkEditId('com_jsm.edit.' . $view, $id)) {
+        if (\in_array($view, ['plan', 'member', 'coupon'], true) && $layout === 'edit' && !$this->checkEditId('com_jsm.edit.' . $view, $id)) {
             if (!\count($this->app->getMessageQueue())) {
                 $this->setMessage(Text::sprintf('JLIB_APPLICATION_ERROR_UNHELD_ID', $id), 'error');
             }

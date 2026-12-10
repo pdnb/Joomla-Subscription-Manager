@@ -44,11 +44,23 @@ final class MemberPortalService
         $subscriptions = $this->db->setQuery(
             $this->db->createQuery()
                 ->select($this->db->quoteName(
-                    ['s.id', 's.status', 's.auto_renew_status', 's.start_date', 's.end_date', 's.grace_end', 'p.title'],
-                    ['id', 'status', 'auto_renew_status', 'start_date', 'end_date', 'grace_end', 'plan_title']
+                    [
+                        's.id', 's.plan_id', 's.status', 's.auto_renew_status', 's.start_date', 's.end_date', 's.grace_end',
+                        's.trial_end', 's.next_billing_at', 's.cancel_at_period_end', 's.pending_plan_id', 'p.title', 'p.plan_type',
+                        'p.allow_auto_renew', 'p.is_lifetime', 'p.duration_days', 'pp.title',
+                    ],
+                    [
+                        'id', 'plan_id', 'status', 'auto_renew_status', 'start_date', 'end_date', 'grace_end',
+                        'trial_end', 'next_billing_at', 'cancel_at_period_end', 'pending_plan_id', 'plan_title', 'plan_type',
+                        'allow_auto_renew', 'is_lifetime', 'duration_days', 'pending_plan_title',
+                    ]
                 ))
+                ->select('(SELECT MIN(' . $this->db->quoteName('o.id') . ') FROM ' . $this->db->quoteName('#__jsm_orders', 'o')
+                    . ' WHERE ' . $this->db->quoteName('o.subscription_id') . ' = ' . $this->db->quoteName('s.id')
+                    . ' AND ' . $this->db->quoteName('o.status') . ' = ' . $this->db->quote('pending') . ') AS ' . $this->db->quoteName('open_order_id'))
                 ->from($this->db->quoteName('#__jsm_subscriptions', 's'))
                 ->join('INNER', $this->db->quoteName('#__jsm_plans', 'p'), $this->db->quoteName('p.id') . ' = ' . $this->db->quoteName('s.plan_id'))
+                ->join('LEFT', $this->db->quoteName('#__jsm_plans', 'pp'), $this->db->quoteName('pp.id') . ' = ' . $this->db->quoteName('s.pending_plan_id'))
                 ->where($this->db->quoteName('s.user_id') . ' = :uid')
                 ->order($this->db->quoteName('s.created') . ' DESC, ' . $this->db->quoteName('s.id') . ' DESC')
                 ->bind(':uid', $userId, ParameterType::INTEGER)

@@ -15,7 +15,6 @@ use Jsm\Component\Jsm\Administrator\Domain\ValidationException;
 use Jsm\Component\Jsm\Administrator\Helper\Services;
 use Jsm\Component\Jsm\Administrator\Service\PlanService;
 use Joomla\CMS\Application\CMSApplication;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
@@ -161,6 +160,6 @@ class PlanModel extends AdminModel
 
     private function service(): PlanService
     {
-        return Services::get()->plans((string) ComponentHelper::getParams('com_jsm')->get('default_currency', 'THB'));
+        return Services::get()->plans();
     }
 }

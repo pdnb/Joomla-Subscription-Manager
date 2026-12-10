@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fieldset name="details">
+		<field name="id" type="number" label="JGLOBAL_FIELD_ID_LABEL" default="0" readonly="true" class="readonly" />
+		<field name="code" type="text" label="COM_JSM_FIELD_COUPON_CODE" description="COM_JSM_FIELD_COUPON_CODE_DESC" required="true" maxlength="64" pattern="[A-Za-z0-9_\-]{3,64}" />
+		<field name="title" type="text" label="COM_JSM_FIELD_COUPON_TITLE" maxlength="255" />
+		<field name="discount_type" type="list" label="COM_JSM_FIELD_DISCOUNT_TYPE" default="percent" required="true" validate="options">
+			<option value="percent">COM_JSM_DISCOUNT_PERCENT</option>
+			<option value="fixed">COM_JSM_DISCOUNT_FIXED</option>
+		</field>
+		<field name="discount_value" type="text" label="COM_JSM_FIELD_DISCOUNT_VALUE" description="COM_JSM_FIELD_DISCOUNT_VALUE_DESC" required="true" inputmode="decimal" pattern="[0-9]{1,13}(\.[0-9]{1,4})?" />
+		<field name="currency" type="text" label="COM_JSM_FIELD_CURRENCY" maxlength="3" pattern="[A-Za-z]{3}" showon="discount_type:fixed" />
+	</fieldset>
+	<fieldset name="limits" label="COM_JSM_FIELDSET_COUPON_LIMITS">
+		<field name="starts_at" type="calendar" label="COM_JSM_FIELD_STARTS_AT" showtime="true" filter="user_utc" translateformat="true" />
+		<field name="ends_at" type="calendar" label="COM_JSM_FIELD_ENDS_AT" description="COM_JSM_FIELD_ENDS_AT_DESC" showtime="true" filter="user_utc" translateformat="true" />
+		<field name="usage_limit" type="number" label="COM_JSM_FIELD_USAGE_LIMIT" description="COM_JSM_FIELD_USAGE_LIMIT_DESC" min="1" max="1000000" />
+		<field name="per_member_limit" type="number" label="COM_JSM_FIELD_PER_MEMBER_LIMIT" description="COM_JSM_FIELD_USAGE_LIMIT_DESC" min="1" max="1000000" />
+		<field name="min_order_amount" type="text" label="COM_JSM_FIELD_MIN_ORDER_AMOUNT" inputmode="decimal" pattern="[0-9]{1,13}(\.[0-9]{1,2})?" />
+		<field name="plan_ids" type="sql" label="COM_JSM_FIELD_COUPON_PLANS" description="COM_JSM_FIELD_COUPON_PLANS_DESC" multiple="true" layout="joomla.form.field.list-fancy-select"
+			query="SELECT id AS value, title AS text FROM #__jsm_plans WHERE state IN (0, 1) ORDER BY title" key_field="value" value_field="text" />
+		<field name="usage_count" type="number" label="COM_JSM_FIELD_USAGE_COUNT" readonly="true" class="readonly" filter="unset" />
+	</fieldset>
+	<fieldset name="publishing">
+		<field name="state" type="list" label="JSTATUS" default="1" validate="options">
+			<option value="1">JPUBLISHED</option>
+			<option value="0">JUNPUBLISHED</option>
+			<option value="2">JARCHIVED</option>
+			<option value="-2">JTRASHED</option>
+		</field>
+	</fieldset>
+</form>

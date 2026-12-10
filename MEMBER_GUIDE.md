@@ -1,6 +1,7 @@
 # Member Guide
 
-What members can do in JSM 1.1.0. Subscribing and paying arrive in Phase 3–4.
+What members can do in JSM 1.2.0. Paying online (bank transfer, PromptPay, card) arrives in Phase 4; until
+then paid orders wait for payment.
 
 ## Membership plans
 
@@ -11,6 +12,20 @@ opens the full description of a plan.
 Some plans are only visible to certain user groups or in a certain language, so the list can differ between
 visitors.
 
+## Subscribing
+
+On a plan page choose **Subscribe** (or **Start free trial**). You need to be signed in. The checkout page
+shows the price, any trial and the amount due now. You can enter a coupon code and, for recurring plans,
+choose to renew automatically.
+
+* **Free plans, trials and fully discounted orders** start as soon as you confirm.
+* **Paid orders** start when your payment is confirmed, not when you place the order. Unpaid orders are
+  cancelled after the payment window (72 hours by default). You can also cancel an unpaid order yourself on
+  its page.
+* A free trial is available once per plan and can't be combined with a coupon.
+
+**My Orders** lists your orders and their status; open one to see what you ordered and what you paid.
+
 ## Your account
 
 You sign in with your normal site account. JSM has no separate login. Your name, email address and password
@@ -19,7 +34,23 @@ are managed in your user account (**Edit your account**).
 ## My Membership
 
 **My Membership** (login required) shows whether your membership is active and lists your subscriptions
-with their status, start date and end date. From there you can open your billing profile or the plan list.
+with their status, start date and end date. From there you can open your orders, your billing profile or
+the plan list.
+
+Each subscription offers the actions that apply to it:
+
+| Action | What happens |
+|---|---|
+| **Renew** | Creates a renewal order. Renewing early adds a full period to your current end date. |
+| **Pay open order** | Opens an order that is waiting for payment. |
+| **Cancel** | Your subscription ends at the end of the period you have paid for; you keep access until then. |
+| **Keep subscription** | Withdraws a cancellation before the period ends. |
+| **Turn auto-renew on/off** | For recurring plans that allow it. With it on, a renewal order is created shortly before the end date. |
+| **Change plan** | Shows other plans with the price of switching. An upgrade credits the unused part of your current period and you pay the difference; the new plan starts when that is paid. A downgrade takes effect at your next renewal (nothing is refunded). |
+| **Keep current plan** | Withdraws a scheduled downgrade. |
+
+After the end date you keep access for a short grace period, during which you can still renew. After that
+the subscription expires; renewing then starts a new period.
 
 If an administrator has suspended your member account, the page says so and you have no active membership
 until it is reactivated.

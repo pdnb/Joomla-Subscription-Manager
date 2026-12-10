@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS `#__jsm_subscriptions` (
   `user_id` int NOT NULL,
   `member_id` int unsigned NOT NULL,
   `plan_id` int unsigned NOT NULL,
+  `pending_plan_id` int unsigned DEFAULT NULL COMMENT 'Plan that takes over at the next renewal (scheduled downgrade)',
   `status` varchar(32) NOT NULL DEFAULT 'pending',
   `auto_renew_status` varchar(32) NOT NULL DEFAULT 'off',
   `payment_method_id` int unsigned DEFAULT NULL,
@@ -130,8 +131,10 @@ CREATE TABLE IF NOT EXISTS `#__jsm_subscriptions` (
   KEY `idx_status_grace` (`status`, `grace_end`),
   KEY `idx_next_billing` (`auto_renew_status`, `next_billing_at`),
   KEY `idx_plan` (`plan_id`),
+  KEY `idx_pending_plan` (`pending_plan_id`),
   CONSTRAINT `fk_jsm_subscriptions_member` FOREIGN KEY (`member_id`) REFERENCES `#__jsm_members` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_jsm_subscriptions_plan` FOREIGN KEY (`plan_id`) REFERENCES `#__jsm_plans` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_jsm_subscriptions_pending_plan` FOREIGN KEY (`pending_plan_id`) REFERENCES `#__jsm_plans` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_jsm_subscriptions_method` FOREIGN KEY (`payment_method_id`) REFERENCES `#__jsm_payment_methods` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;
 

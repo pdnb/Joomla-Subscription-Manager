@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fields name="filter">
+		<field name="search" type="text" inputmode="search" label="COM_JSM_FILTER_SEARCH_COUPONS" hint="JSEARCH_FILTER" />
+		<field name="state" type="status" label="JSTATUS" class="js-select-submit-on-change" optionsFilter="*,0,1,2,-2">
+			<option value="">JOPTION_SELECT_PUBLISHED</option>
+		</field>
+	</fields>
+	<fields name="list">
+		<field name="fullordering" type="list" label="JGLOBAL_SORT_BY" class="js-select-submit-on-change" default="c.id DESC" validate="options">
+			<option value="">JGLOBAL_SORT_BY</option>
+			<option value="c.code ASC">COM_JSM_SORT_CODE_ASC</option>
+			<option value="c.usage_count DESC">COM_JSM_SORT_USAGE_DESC</option>
+			<option value="c.ends_at ASC">COM_JSM_SORT_ENDS_ASC</option>
+			<option value="c.id ASC">JGRID_HEADING_ID_ASC</option>
+			<option value="c.id DESC">JGRID_HEADING_ID_DESC</option>
+		</field>
+		<field name="limit" type="limitbox" label="JGLOBAL_LIST_LIMIT" default="25" class="js-select-submit-on-change" />
+	</fields>
+</form>

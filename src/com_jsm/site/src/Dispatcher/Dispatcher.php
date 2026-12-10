@@ -26,7 +26,7 @@ use Joomla\CMS\Uri\Uri;
 class Dispatcher extends ComponentDispatcher
 {
     /** Views that only an authenticated member may open. */
-    public const MEMBER_VIEWS = ['member', 'profile'];
+    public const MEMBER_VIEWS = ['member', 'profile', 'checkout', 'orders', 'order', 'change'];
 
     protected function checkAccess(): void
     {

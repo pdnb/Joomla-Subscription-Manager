@@ -4,20 +4,48 @@ A Joomla 6 extension package for memberships, subscription plans, billing, payme
 control. It is built on Joomla's own users, ACL, MVC, database, events, mail and Web Asset Manager, and it does
 not modify Joomla core.
 
-**Status: Phase 2 of 7 (Plans and members) complete — version 1.1.0.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+**Status: Phase 3 of 7 (Subscription lifecycle and checkout) complete — version 1.2.0.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
 phase plan.
 
 | Phase | Status |
 |---|---|
 | 1 Foundation and component | ✅ done |
 | 2 Plans and members | ✅ done |
-| 3 Subscription lifecycle and checkout | planned |
+| 3 Subscription lifecycle and checkout | ✅ done |
 | 4 Payment architecture and providers | planned |
 | 5 Access control and content restriction | planned |
 | 6 Renewal and notifications | planned |
 | 7 Reports, testing and release | planned |
 
-## What Phase 2 delivers
+## What Phase 3 delivers
+
+* **Checkout**: members pick a plan, see the price worked out on the server (trial, coupon), and place an
+  order. Prices, discounts and plan terms are never read from the browser. Every order keeps an immutable
+  snapshot of the plan and price it was sold at.
+* **Activation only on verified payment**: an order's subscription stays *pending* until
+  `OrderFulfilmentService` receives a payment that the payment layer has marked *succeeded* for that exact
+  order, amount and currency. Activation is idempotent. Zero-total orders (free plans, trials, 100%
+  coupons) activate without payment. There is no "mark as paid" button anywhere.
+* **Lifecycle**: one-time billing, manual renewal (early renewals stack on the current period; renewing
+  after expiry starts a new one), grace period, expiry, cancel at period end (with undo), immediate admin
+  cancel, suspend/resume with a reason and a stale-screen guard, and a billing-day anchor that survives
+  short months (31 Jan → 28 Feb → 31 Mar).
+* **Recurring workflow**: subscriptions with auto-renew get a renewal order a configurable number of days
+  before they end; after repeated unpaid renewals auto-renew is marked failed. The actual charge arrives
+  with the payment providers in Phase 4.
+* **Plan changes**: upgrades credit the unused part of the current period and charge the difference; the
+  new plan starts on payment. Downgrades are scheduled for the next renewal and can be withdrawn.
+* **Coupons**: percentage or fixed, date window, total and per-member limits, minimum order and plan
+  restriction. A use is reserved by an open order, applied on payment and released if the order is
+  cancelled or expires. Coupon rows are locked while they are priced, so limits hold under concurrency.
+* **Admin**: Subscriptions (filters, detail with history and orders, suspend/resume/cancel, *Run
+  Maintenance*), Orders (filters, detail with the price snapshot and payments, cancel unpaid) and Coupons
+  (full CRUD; used coupons keep their terms and can't be deleted).
+* **Site**: checkout, *My Orders*, order detail, and dashboard actions: renew, cancel, undo, auto-renew,
+  change plan, withdraw a scheduled change.
+* Every multi-row change runs in one database transaction with row locks taken in a fixed order.
+
+## What Phase 2 delivered
 
 * **Plan management**: searchable, filterable admin list; edit form with per-type validation (free, one-time,
   monthly, quarterly, semi-annual, annual, lifetime, custom interval), trial, grace override, auto-renew,

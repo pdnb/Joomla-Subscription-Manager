@@ -72,6 +72,17 @@ return new class () implements InstallerScriptInterface {
         ['#__jsm_plans', 'idx_catalog', 'ADD INDEX `idx_catalog` (`state`, `access`, `language`, `ordering`)'],
     ];
 
+    private const COLUMN_REPAIRS = [
+        // [table, column, ALTER clause] — added in 1.2.0
+        [
+            '#__jsm_subscriptions',
+            'pending_plan_id',
+            "ADD COLUMN `pending_plan_id` int unsigned DEFAULT NULL COMMENT 'Plan that takes over at the next renewal (scheduled downgrade)' AFTER `plan_id`,"
+            . ' ADD KEY `idx_pending_plan` (`pending_plan_id`),'
+            . ' ADD CONSTRAINT `fk_jsm_subscriptions_pending_plan` FOREIGN KEY (`pending_plan_id`) REFERENCES `#__jsm_plans` (`id`) ON DELETE RESTRICT',
+        ],
+    ];
+
     public function postflight(string $type, InstallerAdapter $adapter): bool
     {
         if ($type !== 'install' && $type !== 'discover_install') {
@@ -79,6 +90,16 @@ return new class () implements InstallerScriptInterface {
         }
 
         $db = Factory::getContainer()->get(DatabaseInterface::class);
+
+        foreach (self::COLUMN_REPAIRS as [$table, $column, $alter]) {
+            $exists = $db->setQuery(
+                'SHOW COLUMNS FROM ' . $db->quoteName($table) . ' WHERE ' . $db->quoteName('Field') . ' = ' . $db->quote($column)
+            )->loadResult();
+
+            if (!$exists) {
+                $db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' ' . $alter)->execute();
+            }
+        }
 
         foreach (self::INDEX_REPAIRS as [$table, $index, $alter]) {
             $exists = $db->setQuery(

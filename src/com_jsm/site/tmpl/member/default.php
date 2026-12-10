@@ -32,6 +32,7 @@ $heading     = (string) ($this->params?->get('page_heading') ?: Text::_('COM_JSM
 
     <nav class="jsm-member-nav mb-3" aria-label="<?php echo Text::_('COM_JSM_MEMBER_NAV', true); ?>">
         <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_('index.php?option=com_jsm&view=profile'); ?>"><?php echo Text::_('COM_JSM_PROFILE_TITLE'); ?></a>
+        <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_('index.php?option=com_jsm&view=orders'); ?>"><?php echo Text::_('COM_JSM_MY_ORDERS'); ?></a>
         <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_('index.php?option=com_jsm&view=plans'); ?>"><?php echo Text::_('COM_JSM_PLANS_PAGE_TITLE'); ?></a>
     </nav>
 
@@ -47,6 +48,7 @@ $heading     = (string) ($this->params?->get('page_heading') ?: Text::_('COM_JSM
                     <th scope="col"><?php echo Text::_('COM_JSM_STATUS'); ?></th>
                     <th scope="col"><?php echo Text::_('COM_JSM_START_DATE'); ?></th>
                     <th scope="col"><?php echo Text::_('COM_JSM_END_DATE'); ?></th>
+                    <th scope="col"><?php echo Text::_('COM_JSM_ACTIONS'); ?></th>
                 </tr></thead>
                 <tbody>
                 <?php foreach ($o['subscriptions'] as $s) : ?>
@@ -54,7 +56,14 @@ $heading     = (string) ($this->params?->get('page_heading') ?: Text::_('COM_JSM
                         <td><?php echo $esc($s->plan_title); ?></td>
                         <td><?php echo JsmHtml::statusBadge((string) $s->status, Text::_('COM_JSM_SUBSCRIPTION_STATUS_' . strtoupper((string) $s->status))); ?></td>
                         <td><?php echo $s->start_date ? HTMLHelper::_('date', $s->start_date, Text::_('DATE_FORMAT_LC4')) : '&ndash;'; ?></td>
-                        <td><?php echo $s->end_date ? HTMLHelper::_('date', $s->end_date, Text::_('DATE_FORMAT_LC4')) : Text::_('COM_JSM_LIFETIME'); ?></td>
+                        <td>
+                            <?php echo $s->end_date ? HTMLHelper::_('date', $s->end_date, Text::_('DATE_FORMAT_LC4')) : ($s->start_date ? Text::_('COM_JSM_LIFETIME') : '&ndash;'); ?>
+                            <?php if ($s->status === 'grace' && $s->grace_end) : ?><div class="small text-warning"><?php echo Text::sprintf('COM_JSM_GRACE_UNTIL', HTMLHelper::_('date', $s->grace_end, Text::_('DATE_FORMAT_LC4'))); ?></div><?php endif; ?>
+                            <?php if ((int) $s->cancel_at_period_end === 1) : ?><div class="small text-muted"><?php echo Text::_('COM_JSM_CANCELS_AT_PERIOD_END'); ?></div><?php endif; ?>
+                            <?php if ($s->pending_plan_title) : ?><div class="small text-info"><?php echo Text::sprintf('COM_JSM_CHANGES_TO_AT_RENEWAL', $esc($s->pending_plan_title)); ?></div><?php endif; ?>
+                            <?php if ($s->auto_renew_status === 'active' && $s->next_billing_at) : ?><div class="small text-muted"><?php echo Text::sprintf('COM_JSM_RENEWS_ON', HTMLHelper::_('date', $s->next_billing_at, Text::_('DATE_FORMAT_LC4'))); ?></div><?php endif; ?>
+                        </td>
+                        <td><?php $this->row = $s; echo $this->loadTemplate('actions'); ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

@@ -29,6 +29,9 @@ class HtmlView extends BaseHtmlView
 
     protected ?Registry $params = null;
 
+    /** Row being rendered by the default_actions sub-template. */
+    public ?object $row = null;
+
     public function display($tpl = null): void
     {
         $app = Factory::getApplication();

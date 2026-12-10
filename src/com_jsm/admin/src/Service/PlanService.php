@@ -146,7 +146,17 @@ final class PlanService
             )->loadResult();
         };
 
-        return ['order_items' => $count('#__jsm_order_items'), 'subscriptions' => $count('#__jsm_subscriptions')];
+        // A scheduled downgrade (pending_plan_id) also holds the plan.
+        $scheduled = (int) $this->db->setQuery(
+            $this->db->createQuery()
+                ->select('COUNT(*)')
+                ->from($this->db->quoteName('#__jsm_subscriptions'))
+                ->where($this->db->quoteName('pending_plan_id') . ' = :id' . ' AND ' . $this->db->quoteName('plan_id') . ' <> :id2')
+                ->bind(':id', $planId, ParameterType::INTEGER)
+                ->bind(':id2', $planId, ParameterType::INTEGER)
+        )->loadResult();
+
+        return ['order_items' => $count('#__jsm_order_items'), 'subscriptions' => $count('#__jsm_subscriptions') + $scheduled];
     }
 
     /**

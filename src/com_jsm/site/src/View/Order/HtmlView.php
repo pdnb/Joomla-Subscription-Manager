@@ -1,0 +1,47 @@
+<?php
+
+/**
+ * @package     JSM - Joomla Subscription Manager
+ * @license     GNU General Public License version 2 or later
+ */
+
+declare(strict_types=1);
+
+namespace Jsm\Component\Jsm\Site\View\Order;
+
+use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
+use Jsm\Component\Jsm\Administrator\Helper\Services;
+use Jsm\Component\Jsm\Site\View\MemberPage;
+use Joomla\CMS\Language\Text;
+
+// phpcs:disable PSR1.Files.SideEffects
+\defined('_JEXEC') or die;
+// phpcs:enable PSR1.Files.SideEffects
+
+/** One of the member's own orders. Another member's order id is a 404, never a 403 (no existence oracle). */
+class HtmlView extends MemberPage
+{
+    protected object $order;
+
+    protected object $item;
+
+    protected bool $canCancel = false;
+
+    public function display($tpl = null): void
+    {
+        $this->prepare('order', 'COM_JSM_ORDER_TITLE');
+        $orders = Services::get()->orders();
+        $id     = $this->app->getInput()->getInt('id');
+
+        try {
+            $this->order = $orders->getForUser($id, $this->buyer->userId);
+            $this->item  = $orders->item($id);
+        } catch (NotFoundException) {
+            throw new \RuntimeException(Text::_('COM_JSM_ERROR_ORDER_NOT_FOUND'), 404);
+        }
+
+        $this->canCancel = $this->order->status === 'pending' && !$orders->hasPaymentInFlight($id);
+
+        parent::display($tpl);
+    }
+}

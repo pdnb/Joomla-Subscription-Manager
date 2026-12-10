@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fields name="filter">
+		<field name="search" type="text" inputmode="search" label="COM_JSM_FILTER_SEARCH_SUBSCRIPTIONS" description="COM_JSM_FILTER_SEARCH_SUBSCRIPTIONS_DESC" hint="JSEARCH_FILTER" />
+		<field name="status" type="list" label="JSTATUS" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_SUBSCRIPTION_STATUS</option>
+			<option value="pending">COM_JSM_SUBSCRIPTION_STATUS_PENDING</option>
+			<option value="active">COM_JSM_SUBSCRIPTION_STATUS_ACTIVE</option>
+			<option value="grace">COM_JSM_SUBSCRIPTION_STATUS_GRACE</option>
+			<option value="expired">COM_JSM_SUBSCRIPTION_STATUS_EXPIRED</option>
+			<option value="suspended">COM_JSM_SUBSCRIPTION_STATUS_SUSPENDED</option>
+			<option value="cancelled">COM_JSM_SUBSCRIPTION_STATUS_CANCELLED</option>
+			<option value="failed">COM_JSM_SUBSCRIPTION_STATUS_FAILED</option>
+		</field>
+		<field name="plan_id" type="sql" label="COM_JSM_FIELD_PLAN" class="js-select-submit-on-change"
+			query="SELECT id AS value, title AS text FROM #__jsm_plans ORDER BY title" key_field="value" value_field="text">
+			<option value="">COM_JSM_FILTER_SELECT_PLAN</option>
+		</field>
+		<field name="auto_renew" type="list" label="COM_JSM_FIELD_AUTO_RENEW" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_AUTO_RENEW</option>
+			<option value="active">COM_JSM_AUTORENEW_ACTIVE</option>
+			<option value="off">COM_JSM_AUTORENEW_OFF</option>
+			<option value="cancelled">COM_JSM_AUTORENEW_CANCELLED</option>
+			<option value="failed">COM_JSM_AUTORENEW_FAILED</option>
+		</field>
+		<field name="expiring" type="list" label="COM_JSM_FILTER_EXPIRING" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_EXPIRING</option>
+			<option value="7">COM_JSM_FILTER_EXPIRING_7</option>
+			<option value="30">COM_JSM_FILTER_EXPIRING_30</option>
+		</field>
+	</fields>
+	<fields name="list">
+		<field name="fullordering" type="list" label="JGLOBAL_SORT_BY" class="js-select-submit-on-change" default="s.id DESC" validate="options">
+			<option value="">JGLOBAL_SORT_BY</option>
+			<option value="s.end_date ASC">COM_JSM_SORT_END_ASC</option>
+			<option value="s.end_date DESC">COM_JSM_SORT_END_DESC</option>
+			<option value="u.name ASC">COM_JSM_SORT_NAME_ASC</option>
+			<option value="p.title ASC">COM_JSM_SORT_PLAN_ASC</option>
+			<option value="s.id ASC">JGRID_HEADING_ID_ASC</option>
+			<option value="s.id DESC">JGRID_HEADING_ID_DESC</option>
+		</field>
+		<field name="limit" type="limitbox" label="JGLOBAL_LIST_LIMIT" default="25" class="js-select-submit-on-change" />
+	</fields>
+</form>

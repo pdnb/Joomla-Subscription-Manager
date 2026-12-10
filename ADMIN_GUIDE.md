@@ -1,10 +1,10 @@
 # Administrator Guide
 
-This guide covers what exists in JSM 1.1.0 (Phases 1–2). Later phases add sections as they ship
+This guide covers what exists in JSM 1.2.0 (Phases 1–3). Later phases add sections as they ship
 subscriptions, payments, access rules, renewals and reports.
 
-Open **Components → Subscription Manager**. The submenu has Dashboard, Plans, Members, Plan Categories and
-Configuration.
+Open **Components → Subscription Manager**. The submenu has Dashboard, Plans, Members, Subscriptions, Orders,
+Coupons, Plan Categories and Configuration.
 
 ## Plans
 
@@ -82,6 +82,73 @@ The *System - JSM Subscription Manager* plugin (installed and enabled by the pac
 and marks it **User deleted**. That state is final. The financial history stays intact and the event is
 audited. If you disable the plugin, deleted users leave active-looking member rows behind.
 
+## Subscriptions
+
+**Subscriptions** lists every subscription with its member, plan, status, dates and auto-renew state. Filter
+by status, plan, auto-renew state or *Ending soon* (7 or 30 days); search by name, e-mail or plan, or `id:12`.
+A badge marks subscriptions with a scheduled plan change, and a note marks those that end at period end.
+
+The subscription page shows the terms, trial, grace and next-billing dates, the scheduled plan (if any), the
+subscription's orders and its full history (who did what, when, status and end-date changes, reason).
+
+With *Manage Subscriptions* you can:
+
+* **Suspend** an active or grace subscription (reason required). Access stops at once; the end date is kept.
+* **Resume** a suspended subscription. If its end date has passed meanwhile, it becomes expired.
+* **Cancel now** (reason required). Access stops at once and auto-renew is switched off. Members who only
+  want to stop renewing use *Cancel* on the site instead, which keeps access to the end of the paid period.
+
+If someone else changed the subscription after you opened the page, the action is refused; reload and try
+again.
+
+**Run Maintenance** (toolbar) expires unpaid orders past their payment window, moves subscriptions past
+their end date into the grace period and then to *expired*, ends subscriptions cancelled at period end, and
+issues renewal orders for auto-renewing subscriptions within the renewal lead time. It is safe to run any
+time; each run is audited. Phase 6 runs it automatically from a scheduled task.
+
+### How subscription dates work
+
+* A new paid or free subscription starts when its order is fulfilled: on payment, or at once when the total
+  is zero (free plan, trial, 100% coupon). Placing an order never starts it.
+* Renewing early adds a full period to the current end date. Renewing during the grace period or after
+  expiry starts a new period from the moment of payment.
+* Monthly and yearly periods keep the billing day: a subscription ending 31 January renews to 28 (or 29)
+  February and then 31 March.
+* After the end date a subscription stays usable for the grace period (the plan's override, or the global
+  setting) while a renewal can still be paid, then expires.
+* **Upgrades** are charged now: the unused part of the current period is credited against the new plan's
+  price and the member pays the difference. The new plan and a fresh period start when it is paid.
+  **Downgrades** cost nothing now and take effect at the next renewal; nothing is refunded.
+
+## Orders
+
+**Orders** lists every order (number, member, plan, total, coupon, status, date). Filter by status and type
+(new, renewal, upgrade, downgrade) or search by order number, name or e-mail.
+
+The order page shows the **item as sold**: title, terms and price copied from the plan when the order was
+placed. Editing the plan later never changes it. It also shows the discount and coupon, the payment window,
+the payments made against the order, the IP address it was placed from and a link to its subscription.
+
+Orders are marked paid **only by a verified payment** (Phase 4 adds the payment methods). There is no
+mark-as-paid button. With *Manage Subscriptions* you can cancel an unpaid order (with an optional reason) unless a
+payment for it is awaiting verification; this also releases its coupon use.
+
+## Coupons
+
+**Coupons** (create, edit, publish and delete permissions) holds discount codes:
+
+| Field | Notes |
+|---|---|
+| Code | 3–64 letters, digits, `-` or `_`; stored in upper case; members may type it in any case |
+| Discount | A percentage (0–100) or a fixed amount in the coupon's currency |
+| Valid from / until | Optional, in your timezone |
+| Total uses / Uses per member | Optional limits. An unpaid order holds a use until it is paid, cancelled or expires |
+| Minimum order amount | Optional |
+| Plans | Optional; empty means every plan |
+
+Coupons can't be combined with a free trial. Once a coupon has been used, its code, type, value and currency
+are locked and it can't be deleted; unpublish it to stop new uses.
+
 ## Permissions
 
 Set them in **Options → Permissions** (or on a category). The relevant ones in this release:
@@ -89,9 +156,10 @@ Set them in **Options → Permissions** (or on a category). The relevant ones in
 | Permission | Allows |
 |---|---|
 | Access Administration Interface (`core.manage`) | Open JSM in the administrator. By default only *Administrator* and *Super Users* have it |
-| Create / Edit / Edit State / Delete | Plan management |
+| Create / Edit / Edit State / Delete | Plan and coupon management |
+| Manage Subscriptions (`jsm.subscription.manage`) | Suspend, resume and cancel subscriptions; cancel unpaid orders; run maintenance |
 | Manage Members (`jsm.member.manage`) | Add and edit members, suspend, reactivate |
 | Export Data (`jsm.export`) | Member CSV export |
 
-The *Manage Members* and *Export Data* permissions are not granted to any group by default except Super
+The *Manage Members*, *Manage Subscriptions* and *Export Data* permissions are not granted to any group by default except Super
 Users. Grant them explicitly.

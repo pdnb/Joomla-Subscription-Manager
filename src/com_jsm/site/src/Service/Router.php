@@ -26,7 +26,6 @@ use Joomla\Database\ParameterType;
 
 /**
  * SEF router. Constructor signature fixed by Joomla\CMS\Component\Router\RouterFactory::createRouter().
- * Later phases register their views here (checkout, ...).
  */
 class Router extends RouterView
 {
@@ -42,6 +41,12 @@ class Router extends RouterView
 
         $this->registerView(new RouterViewConfiguration('member'));
         $this->registerView(new RouterViewConfiguration('profile'));
+        $this->registerView(new RouterViewConfiguration('checkout'));
+        $this->registerView(new RouterViewConfiguration('change'));
+
+        $orders = new RouterViewConfiguration('orders');
+        $this->registerView($orders);
+        $this->registerView((new RouterViewConfiguration('order'))->setKey('id')->setParent($orders));
 
         $plans = new RouterViewConfiguration('plans');
         $this->registerView($plans);
@@ -85,6 +90,29 @@ class Router extends RouterView
         $id = (int) $segment;
 
         return $id > 0 ? $id : false;
+    }
+
+    /**
+     * Order URLs carry only the numeric id (no order number in the path).
+     *
+     * @param string|int          $id
+     * @param array<string,mixed> $query
+     * @return array<int,string>
+     */
+    public function getOrderSegment($id, $query): array
+    {
+        $id = (int) $id;
+
+        return [$id => (string) $id];
+    }
+
+    /**
+     * @param string              $segment
+     * @param array<string,mixed> $query
+     */
+    public function getOrderId($segment, $query): int|false
+    {
+        return ctype_digit((string) $segment) && (int) $segment > 0 ? (int) $segment : false;
     }
 
     private function lookupAlias(int $planId): string

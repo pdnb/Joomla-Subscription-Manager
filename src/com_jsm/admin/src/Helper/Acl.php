@@ -22,6 +22,11 @@ final class Acl
         'member.suspend'    => 'jsm.member.manage',
         'member.reactivate' => 'jsm.member.manage',
         'members.export'    => 'jsm.export',
+        'subscription.suspend'     => 'jsm.subscription.manage',
+        'subscription.resume'      => 'jsm.subscription.manage',
+        'subscription.cancel'      => 'jsm.subscription.manage',
+        'subscriptions.maintenance' => 'jsm.subscription.manage',
+        'order.cancel'             => 'jsm.subscription.manage',
     ];
 
     public static function actionFor(string $task): ?string

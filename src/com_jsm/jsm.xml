@@ -5,7 +5,7 @@
 	<creationDate>2026-12</creationDate>
 	<copyright>(C) 2026 JSM Project</copyright>
 	<license>GNU General Public License version 2 or later</license>
-	<version>1.1.0</version>
+	<version>1.2.0</version>
 	<description>COM_JSM_XML_DESCRIPTION</description>
 	<namespace path="src">Jsm\Component\Jsm</namespace>
 	<scriptfile>script.php</scriptfile>
@@ -40,6 +40,9 @@
 			<menu link="option=com_jsm&amp;view=dashboard" view="dashboard">COM_JSM_SUBMENU_DASHBOARD</menu>
 			<menu link="option=com_jsm&amp;view=plans" view="plans">COM_JSM_SUBMENU_PLANS</menu>
 			<menu link="option=com_jsm&amp;view=members" view="members">COM_JSM_SUBMENU_MEMBERS</menu>
+			<menu link="option=com_jsm&amp;view=subscriptions" view="subscriptions">COM_JSM_SUBMENU_SUBSCRIPTIONS</menu>
+			<menu link="option=com_jsm&amp;view=orders" view="orders">COM_JSM_SUBMENU_ORDERS</menu>
+			<menu link="option=com_jsm&amp;view=coupons" view="coupons">COM_JSM_SUBMENU_COUPONS</menu>
 			<menu link="option=com_categories&amp;extension=com_jsm" view="categories">COM_JSM_SUBMENU_PLAN_CATEGORIES</menu>
 			<menu link="option=com_config&amp;view=component&amp;component=com_jsm">COM_JSM_SUBMENU_CONFIGURATION</menu>
 		</submenu>

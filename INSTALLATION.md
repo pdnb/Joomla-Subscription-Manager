@@ -24,6 +24,11 @@ Install the newer `pkg_jsm.zip` over the existing one. `method="upgrade"` keeps 
 Manager* plugin, enabled automatically because it is new. On later upgrades the package never re-enables the
 plugin if you disabled it. Verified on a live Joomla 6.0.3 site (see TESTING.md).
 
+**1.1.0 → 1.2.0** adds `#__jsm_subscriptions.pending_plan_id` with its index and foreign key (`1.2.0.sql`),
+the Subscriptions, Orders and Coupons admin menus and two options (*Renewal Lead Time*, *Maximum Renewal
+Attempts*). A reinstall over tables retained from 1.1.0 adds the column in the install script. Verified as a
+real 1.1.0 → 1.2.0 upgrade on a live Joomla 6.0.3 site.
+
 ## Uninstall: data is retained
 
 Uninstalling the package removes code, menus and options, but **it does not drop any `#__jsm_*` table**. JSM

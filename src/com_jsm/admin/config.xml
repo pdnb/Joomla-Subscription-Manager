@@ -9,6 +9,10 @@
 			description="COM_JSM_CONFIG_GRACE_DAYS_DESC" default="3" min="0" max="365" filter="integer" />
 		<field name="order_expiry_hours" type="number" label="COM_JSM_CONFIG_ORDER_EXPIRY_HOURS"
 			default="72" min="1" max="720" filter="integer" />
+		<field name="renewal_lead_days" type="number" label="COM_JSM_CONFIG_RENEWAL_LEAD_DAYS"
+			description="COM_JSM_CONFIG_RENEWAL_LEAD_DAYS_DESC" default="7" min="0" max="60" filter="integer" />
+		<field name="max_renewal_attempts" type="number" label="COM_JSM_CONFIG_MAX_RENEWAL_ATTEMPTS"
+			description="COM_JSM_CONFIG_MAX_RENEWAL_ATTEMPTS_DESC" default="3" min="1" max="10" filter="integer" />
 		<field name="order_number_prefix" type="text" label="COM_JSM_CONFIG_ORDER_PREFIX"
 			default="JSM" maxlength="8" pattern="[A-Z0-9]{1,8}" filter="string" validate="regex" />
 		<field name="invoice_number_prefix" type="text" label="COM_JSM_CONFIG_INVOICE_PREFIX"

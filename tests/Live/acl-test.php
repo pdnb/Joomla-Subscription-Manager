@@ -44,6 +44,9 @@ function step(string $title): void
 /** Minimal cookie-keeping HTTP client (one per logged-in identity). */
 final class Browser
 {
+    /** @var list<string> pages that printed a PHP warning, notice or deprecation (site runs with error_reporting maximum) */
+    public static array $phpNoise = [];
+
     private string $jar;
 
     public function __construct(private readonly string $base)
@@ -86,6 +89,10 @@ final class Browser
             'body'    => substr($raw, $size),
             'url'     => (string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL),
         ];
+
+        if (preg_match('/(?:<b>)?(Warning|Notice|Deprecated|Fatal error)(?:<\/b>)?: .{0,300}? on line/s', $res['body'], $m)) {
+            self::$phpNoise[] = $res['url'] . ' => ' . strip_tags($m[0]);
+        }
 
         return $res;
     }
@@ -139,7 +146,7 @@ $cli = static function (string $args) use ($php, $site): array {
 $suffix = bin2hex(random_bytes(3));
 // No ! or %: escapeshellarg() on Windows replaces them with spaces.
 $pass   = 'T' . bin2hex(random_bytes(12)) . '-a9';
-$users  = ['mgr' => 'Manager', 'adm' => 'Administrator', 'su' => 'Super Users', 'reg' => 'Registered'];
+$users  = ['mgr' => 'Manager', 'adm' => 'Administrator', 'su' => 'Super Users', 'reg' => 'Registered', 'reg2' => 'Registered'];
 $ids    = [];
 
 echo "JSM live ACL test on {$url} (run {$suffix})\n";
@@ -265,6 +272,97 @@ try {
     check(str_contains($plans['body'], $title) && str_contains($plans['body'], '890.50 THB'), 'plan appears in the searchable admin list');
 
     // -------------------------------------------------------------------------------------------------
+    step('Billing: checkout, ownership and admin permissions');
+    // A paid monthly plan without a trial (the admin-created plan above has a 7-day trial).
+    $db->query("INSERT INTO {$p}jsm_plans (title, alias, plan_type, price, currency, interval_unit, interval_count, trial_days, allow_auto_renew, state, access, language, created, modified)
+        VALUES ('Live Monthly {$suffix}', 'live-monthly-{$suffix}', 'monthly', 299.00, 'THB', 'month', 1, 0, 1, 1, 1, '*', UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    $paidPlan  = (int) $db->insert_id;
+    $planIds[] = $paidPlan;
+    $code      = 'LIVE' . strtoupper($suffix);
+
+    $add = $su->request('administrator/index.php?option=com_jsm&task=coupon.add');
+    check(str_contains($add['body'], 'jform[discount_type]'), 'coupon form opens');
+    $su->request('administrator/index.php?option=com_jsm&layout=edit&id=0', [
+        'task' => 'coupon.save', Browser::token($add['body']) => 1,
+        'jform' => ['code' => strtolower($code), 'title' => 'Live', 'discount_type' => 'percent', 'discount_value' => '10', 'currency' => '', 'usage_limit' => '5', 'state' => 1],
+    ]);
+    $coupon = $row("SELECT * FROM {$p}jsm_coupons WHERE code = '{$code}'");
+    check($coupon !== null && $coupon['discount_value'] === '10.0000' && (int) $coupon['usage_limit'] === 5, 'coupon saved via admin form, code upper-cased', json_encode($coupon));
+    $couponId = (int) ($coupon['id'] ?? 0);
+
+    $checkout = $reg->request('index.php?option=com_jsm&view=checkout&plan_id=' . $paidPlan . '&coupon=' . strtolower($code));
+    check($checkout['status'] === 200 && str_contains($checkout['body'], '269.10 THB'), 'checkout shows the coupon price computed on the server');
+    check((bool) preg_match('/Cache-Control:[^\r\n]*no-store/i', $checkout['headers']), 'checkout is sent with no-store');
+
+    $reg->request('index.php?option=com_jsm', ['task' => 'checkout.place', 'plan_id' => $paidPlan, 'coupon_code' => $code]);
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_orders WHERE user_id = {$ids['reg']}") === 0, 'order without CSRF token rejected');
+
+    $reg->request('index.php?option=com_jsm', [
+        'task' => 'checkout.place', Browser::token($checkout['body']) => 1, 'plan_id' => $paidPlan, 'coupon_code' => $code, 'auto_renew' => 1,
+        'total' => '0.00', 'price' => '1.00', 'discount' => '299.00', 'user_id' => $ids['reg2'], 'status' => 'paid',
+    ]);
+    $order = $row("SELECT * FROM {$p}jsm_orders WHERE user_id = {$ids['reg']} ORDER BY id DESC LIMIT 1");
+    check($order !== null && $order['total'] === '269.10' && $order['status'] === 'pending', 'order priced on the server; forged amounts and status ignored', json_encode($order));
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_orders WHERE user_id = {$ids['reg2']}") === 0, 'forged user_id ignored');
+    $orderId = (int) ($order['id'] ?? 0);
+    $subId   = (int) ($order['subscription_id'] ?? 0);
+    check($one("SELECT status FROM {$p}jsm_subscriptions WHERE id = {$subId}") === 'pending', 'subscription stays pending until a verified payment');
+    check(str_contains($reg->request('index.php?option=com_jsm&view=member')['body'], 'alert-secondary'), 'unpaid order grants no membership');
+    check((int) $one("SELECT usage_count FROM {$p}jsm_coupons WHERE id = {$couponId}") === 1, 'coupon use reserved by the open order');
+
+    $own = $reg->request('index.php?option=com_jsm&view=order&id=' . $orderId);
+    check($own['status'] === 200 && str_contains($own['body'], (string) $order['order_number']), 'member sees their own order');
+
+    $other = new Browser($url);
+    check($other->siteLogin($uname('reg2'), $pass), 'second member logs in');
+    $peek = $other->request('index.php?option=com_jsm&view=order&id=' . $orderId);
+    check($peek['status'] === 404 && !str_contains($peek['body'], (string) $order['order_number']), 'another member gets 404 for the order', (string) $peek['status']);
+    $tok = Browser::token($other->request('index.php?option=com_jsm&view=orders')['body']);
+    $other->request('index.php?option=com_jsm', ['task' => 'order.cancel', 'id' => $orderId, $tok => 1]);
+    $other->request('index.php?option=com_jsm', ['task' => 'subscription.cancel', 'id' => $subId, $tok => 1]);
+    $other->request('index.php?option=com_jsm', ['task' => 'subscription.renew', 'id' => $subId, $tok => 1]);
+    check($one("SELECT status FROM {$p}jsm_orders WHERE id = {$orderId}") === 'pending'
+        && (int) $one("SELECT COUNT(*) FROM {$p}jsm_orders WHERE subscription_id = {$subId}") === 1
+        && (int) $one("SELECT cancel_at_period_end FROM {$p}jsm_subscriptions WHERE id = {$subId}") === 0, 'another member cannot cancel or renew it');
+
+    $adminSubs = $mgr->request('administrator/index.php?option=com_jsm&view=subscriptions');
+    check($adminSubs['status'] === 200 && !str_contains($adminSubs['body'], 'subscriptions.maintenance'), 'administrator sees subscriptions without the maintenance button');
+    $subPage = $mgr->request('administrator/index.php?option=com_jsm&view=subscription&id=' . $subId);
+    check($subPage['status'] === 200 && !str_contains($subPage['body'], 'subscription.cancel'), 'lifecycle actions hidden without jsm.subscription.manage');
+    $mgr->request('administrator/index.php?option=com_jsm', ['task' => 'subscription.cancel', 'id' => $subId, 'reason' => 'forged', Browser::token($subPage['body']) => 1]);
+    $mgr->request('administrator/index.php?option=com_jsm', ['task' => 'subscriptions.maintenance', Browser::token($subPage['body']) => 1]);
+    $mgr->request('administrator/index.php?option=com_jsm', ['task' => 'order.cancel', 'id' => $orderId, 'reason' => 'forged', Browser::token($subPage['body']) => 1]);
+    check($one("SELECT status FROM {$p}jsm_subscriptions WHERE id = {$subId}") === 'pending' && $one("SELECT status FROM {$p}jsm_orders WHERE id = {$orderId}") === 'pending', 'forged admin cancel requests denied');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'billing.maintenance' AND actor_id = {$ids['adm']}") === 0, 'forged maintenance run denied');
+    $orderPage = $mgr->request('administrator/index.php?option=com_jsm&view=order&id=' . $orderId);
+    check($orderPage['status'] === 200 && !preg_match('/value="order\.(?!cancel")/', $orderPage['body']), 'order page offers no task besides cancel (no mark-as-paid)');
+
+    $orders = $su->request('administrator/index.php?option=com_jsm&view=orders&filter[search]=' . urlencode((string) $order['order_number']));
+    check(str_contains($orders['body'], (string) $order['order_number']) && str_contains($orders['body'], '269.10 THB'), 'order appears in the searchable admin list');
+    $subPage = $su->request('administrator/index.php?option=com_jsm&view=subscription&id=' . $subId);
+    check(str_contains($subPage['body'], 'subscription.cancel') && str_contains($subPage['body'], 'name="version"'), 'super user sees lifecycle actions with the stale-screen guard');
+    $su->request('administrator/index.php?option=com_jsm&view=subscriptions', ['task' => 'subscriptions.maintenance', Browser::token($subPage['body']) => 1]);
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'billing.maintenance' AND actor_id = {$ids['su']}") === 1, 'maintenance run audited');
+
+    $own = $reg->request('index.php?option=com_jsm&view=order&id=' . $orderId);
+    $reg->request('index.php?option=com_jsm', ['task' => 'order.cancel', 'id' => $orderId, Browser::token($own['body']) => 1]);
+    check($one("SELECT status FROM {$p}jsm_orders WHERE id = {$orderId}") === 'cancelled' && $one("SELECT status FROM {$p}jsm_subscriptions WHERE id = {$subId}") === 'cancelled', 'member cancels their own unpaid order');
+    check((int) $one("SELECT usage_count FROM {$p}jsm_coupons WHERE id = {$couponId}") === 0, 'cancelled order releases the coupon');
+
+    // Free trial: a zero-total order activates at once, without any payment.
+    $trialPlan = (int) ($plan['id'] ?? 0);
+    $checkout  = $reg->request('index.php?option=com_jsm&view=checkout&plan_id=' . $trialPlan);
+    $reg->request('index.php?option=com_jsm', ['task' => 'checkout.place', Browser::token($checkout['body']) => 1, 'plan_id' => $trialPlan, 'auto_renew' => 1]);
+    $trial = $row("SELECT * FROM {$p}jsm_subscriptions WHERE user_id = {$ids['reg']} AND plan_id = {$trialPlan}");
+    check($trial !== null && $trial['status'] === 'active' && $trial['trial_end'] !== null, 'free trial activates immediately');
+    $dash = $reg->request('index.php?option=com_jsm&view=member');
+    check(str_contains($dash['body'], 'alert-success') && str_contains($dash['body'], 'subscription.cancel'), 'dashboard shows the membership and its actions');
+    $reg->request('index.php?option=com_jsm', ['task' => 'subscription.cancel', 'id' => (int) $trial['id'], Browser::token($dash['body']) => 1]);
+    check((int) $one("SELECT cancel_at_period_end FROM {$p}jsm_subscriptions WHERE id = " . (int) $trial['id']) === 1, 'member schedules cancellation at period end');
+    $reg->request('index.php?option=com_jsm', ['task' => 'subscription.undoCancel', 'id' => (int) $trial['id'], Browser::token($dash['body']) => 1]);
+    check((int) $one("SELECT cancel_at_period_end FROM {$p}jsm_subscriptions WHERE id = " . (int) $trial['id']) === 0, 'member withdraws the cancellation');
+
+    // -------------------------------------------------------------------------------------------------
     step('Joomla user deletion (plg_system_jsm)');
     $userList = $su->request('administrator/index.php?option=com_users&view=users');
     $su->request('administrator/index.php?option=com_users&view=users', ['task' => 'users.delete', 'cid' => [$ids['reg']], 'boxchecked' => 1, Browser::token($userList['body']) => 1]);
@@ -274,6 +372,7 @@ try {
     check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'member.user_deleted' AND entity_id = {$memberId}") === 1, 'user deletion audited');
 } finally {
     step('Cleanup');
+    check(Browser::$phpNoise === [], 'no PHP warnings, notices or deprecations on any page', implode(' | ', Browser::$phpNoise));
 
     foreach (array_keys($users) as $key) {
         if ((int) $one("SELECT COUNT(*) FROM {$p}users WHERE id = " . $ids[$key]) > 0) {
@@ -291,6 +390,15 @@ try {
 
     $planList = implode(',', array_filter($planIds) ?: [0]);
     $mList    = implode(',', $mIds ?: [0]);
+    // Billing rows of the throwaway users (test site only; children first).
+    $db->query("DELETE h FROM {$p}jsm_subscription_history h JOIN {$p}jsm_subscriptions s ON s.id = h.subscription_id WHERE s.user_id IN ({$idList})");
+    $db->query("DELETE u FROM {$p}jsm_coupon_usages u JOIN {$p}jsm_orders o ON o.id = u.order_id WHERE o.user_id IN ({$idList})");
+    $db->query("DELETE i FROM {$p}jsm_order_items i JOIN {$p}jsm_orders o ON o.id = i.order_id WHERE o.user_id IN ({$idList})");
+    $db->query("DELETE FROM {$p}jsm_payments WHERE user_id IN ({$idList})");
+    $db->query("DELETE FROM {$p}jsm_orders WHERE user_id IN ({$idList})");
+    $db->query("DELETE FROM {$p}jsm_subscriptions WHERE user_id IN ({$idList})");
+    $db->query("DELETE FROM {$p}jsm_coupons WHERE code LIKE 'LIVE" . strtoupper($suffix) . "'");
+    $db->query("DELETE FROM {$p}jsm_audit_logs WHERE entity_type IN ('order', 'subscription', 'coupon') AND actor_id IN ({$idList})");
     $db->query("DELETE FROM {$p}jsm_plans WHERE id IN ({$planList}) OR title LIKE '%{$suffix}%'");
     $db->query("DELETE FROM {$p}jsm_members WHERE id IN ({$mList})");
     $db->query("DELETE FROM {$p}jsm_audit_logs WHERE (entity_type = 'member' AND entity_id IN ({$mList})) OR (entity_type = 'plan' AND entity_id IN ({$planList})) OR actor_id IN ({$idList})");

@@ -1,5 +1,54 @@
 # Changelog
 
+## [1.2.0] - 2026-12-10 (Phase 3: subscription lifecycle and checkout)
+
+### Added
+- **Checkout**: quote (trial, coupon), place order, owner-scoped order pages, *My Orders* menu item type,
+  Subscribe / Start free trial button on plan pages. Prices, discounts and terms are computed on the server;
+  every order item keeps an immutable snapshot of the plan and price.
+- **Activation only on verified payment**: `OrderFulfilmentService::onPaymentSucceeded()` is the only path to
+  an active subscription. It requires a succeeded payment for the same order with the exact amount and
+  currency, is idempotent, and audits rejected payments. Zero-total orders (free plan, trial, 100% coupon)
+  are fulfilled by `fulfilZeroTotal()`. There is no mark-as-paid action.
+- **Subscription lifecycle**: one-time billing, manual renewal (early renewals stack; renewals after expiry
+  start a new period), billing-day anchor across short months, grace period and expiry, cancel at period end
+  with undo, admin suspend/resume/cancel with a mandatory reason and optimistic locking (`version`),
+  subscription history for every change.
+- **Recurring workflow**: renewal orders issued within the renewal lead time for auto-renewing
+  subscriptions, one open renewal order at a time, auto-renew marked failed after the maximum number of
+  unpaid renewals. Trials convert through the same workflow. The charge itself arrives with Phase 4.
+- **Plan changes**: upgrade with proration credit (pay the difference; the new period starts on payment),
+  downgrade scheduled for the next renewal (`pending_plan_id`), withdrawable.
+- **Coupons**: percentage or fixed, validity window, total and per-member limits, minimum amount, plan
+  restriction; usage ledger reserved → applied / released; coupon rows locked while pricing; terms locked
+  once used.
+- Admin **Subscriptions** (filters, detail with orders and history, suspend/resume/cancel, *Run
+  Maintenance*), **Orders** (filters, detail with snapshot and payments, cancel unpaid) and **Coupons** (CRUD).
+- Site: checkout, orders, order detail, plan-change page and dashboard actions (renew, cancel, undo,
+  auto-renew, change plan, withdraw change).
+- Services: `CheckoutService`, `OrderService`, `OrderFulfilmentService`, `SubscriptionService`,
+  `CouponService`, `BillingMaintenanceService`, `TransactionRunner`, `SubscriptionHistory`, `Settings`,
+  `Buyer`. Domain: `PlanTerms`, `Proration`, `CouponRule`, `CouponDefinition`.
+- Options: *Renewal Lead Time* (7 days) and *Maximum Renewal Attempts* (3).
+- `sql/updates/mysql/1.2.0.sql`: `#__jsm_subscriptions.pending_plan_id` with index and foreign key (21 FKs);
+  install-script column repair for reinstalls over retained 1.1.0 tables.
+- en-GB and th-TH strings for everything new (key parity checked).
+- Tests: `BillingDomainTest`, `CheckoutServiceTest`, `SubscriptionLifecycleTest` (143 tests total);
+  install test gains `--from` for real upgrades and 1.2.0 checks (76 checks); live test gains a billing
+  section and a PHP-warning scan of every page (70 checks).
+
+### Changed
+- `ServiceFactory` builds and caches the billing services and reads typed `Settings` from the component
+  options.
+- The member dashboard shows grace, cancellation, scheduled-change and next-renewal notes and the actions
+  that apply to each subscription.
+- `PlanService::usage()` counts subscriptions scheduled to move to a plan, so such a plan can't be deleted.
+
+### Notes
+- Paid orders wait for payment until the payment providers arrive in Phase 4; maintenance runs from the admin
+  toolbar until the scheduled task arrives in Phase 6.
+- Upgrade 1.1.0 → 1.2.0 verified on a live Joomla 6.0.3 site.
+
 ## [1.1.0] - 2026-12-10 (Phase 2: plans and members)
 
 ### Added

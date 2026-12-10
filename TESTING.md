@@ -12,6 +12,17 @@ The integration tests create and drop the MySQL database named in `JSM_TEST_DB_N
 For safety, that name **must end in `_test`**. The tests load the real `install.mysql.utf8.sql` and use a
 minimal `jt_users`, `jt_categories` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
 
+## Phase 3 coverage
+
+| Area | Tests |
+|---|---|
+| Interval arithmetic with month clamping and billing-day anchor, period ends per plan type, order-item snapshot round trip, proration (rounding down, capped to the period), coupon discounts and every rejection reason, coupon definition validation, settings clamping, entitlement | `BillingDomainTest` |
+| A placed order is pending and grants nothing; a verified payment activates exactly once; pending, unverified, wrong-order, wrong-amount and wrong-currency payments never activate; the price snapshot survives plan edits; re-submitting is idempotent and a different choice replaces the open order; limited coupons are reserved, released and applied; free trial once per plan and never with a coupon; zero-total orders activate without payment; checkout guards (suspended member, hidden plan, already subscribed); orders scoped to their owner; unpaid orders expire, release the coupon and keep orders with a slip under review | `CheckoutServiceTest` |
+| Early renewal stacks on the current period; the billing day survives short months; one-time plans renew by duration; grace → expiry and renewal from each state; cancel at period end keeps access until the end; upgrade proration and new period on payment; downgrade scheduled for the next renewal, withdrawable, with guards; auto-renew issues one order and gives up after repeated failures; auto-renew only where the plan allows it; admin suspend/resume/cancel with the stale-screen guard; a free trial converts through the renewal workflow; **every member action is refused on another member's subscription** | `SubscriptionLifecycleTest` |
+
+Last run: 143 tests, 483 assertions, all passing on PHP 8.5.13 and PHP 8.3.13 with MySQL 8.4.13. PHPStan
+level 6 reports no errors.
+
 ## Phase 2 coverage
 
 | Area | Tests |
@@ -60,15 +71,17 @@ package was installed with `php cli/joomla.php extension:install --path=dist/pkg
 
 ```
 php tests/Install/install-test.php --joomla=D:/laragon/www/joomla --url=http://joomla.test \
-    --php=D:/laragon/bin/php/php-8.3.13-Win32-vs16-x64/php.exe --reset
+    --php=D:/laragon/bin/php/php-8.3.13-Win32-vs16-x64/php.exe --reset [--from=<older pkg_jsm zip>]
 ```
+
+`--from` installs an older package first, so the main install is a real upgrade from that release.
 
 The script drives the Joomla CLI and checks the database, the deployed files and HTTP responses:
 
 1. Build `pkg_jsm.zip`.
 2. With `--reset`: uninstall, then **drop every `#__jsm_*` table**. Use this on a disposable test site only.
-3. Clean install (or upgrade over existing tables): extension rows enabled, 18 InnoDB/utf8mb4 tables, 20
-   FKs, schema version, 6 admin menu entries, ACL asset, `plg_system_jsm` installed and enabled, the
+3. Clean install (or upgrade over existing tables): extension rows enabled, 18 InnoDB/utf8mb4 tables, 21
+   FKs, schema version, 9 admin menu entries, the 1.2.0 `pending_plan_id` column and its FK, ACL asset, `plg_system_jsm` installed and enabled, the
    `idx_catalog` index, admin, site and plugin files including th-TH, and Web Asset registry entries.
 4. HTTP: a guest opening the member page is redirected (via Joomla's SEF redirect) to the login with a
    return URL, and an unknown view returns 404.
@@ -80,10 +93,15 @@ The script drives the Joomla CLI and checks the database, the deployed files and
    plugin stays disabled.
 7. Uninstall: removing `com_jsm` alone is blocked. Removing the package removes code, media, menus and the
    plugin, keeps all 18 tables and their data, and shows the retention warning.
-8. Reinstall over the retained data, after dropping `idx_catalog` to simulate tables from 1.0.0: the
-   install script restores the index and the plugin is enabled again.
+8. Reinstall over the retained data, after dropping `idx_catalog` (tables from 1.0.0) and the
+   `pending_plan_id` column, index and FK (tables from 1.1.0): the install script restores all of them and
+   the plugin is enabled again.
 
-It exits with code 0 only if every check passes. Last Phase 2 run (2026-12-10, Joomla 6.0.3, MySQL 8.4.13):
+It exits with code 0 only if every check passes. Last Phase 3 run (2026-12-10, Joomla 6.0.3, MySQL 8.4.13,
+PHP 8.3.13): **76 passed, 0 failed**, run with `--reset --from=pkg_jsm_1.1.0.zip` built from the Phase 2
+commit, so it is a real 1.1.0 → 1.2.0 upgrade.
+
+Previous Phase 2 run (2026-12-10, Joomla 6.0.3, MySQL 8.4.13):
 **62 passed, 0 failed**, starting from a genuine **1.0.0 install** (built from the Phase 1 commit, with
 the 1.0.0 schema) — so the run is a real 1.0.0 → 1.1.0 upgrade.
 
@@ -94,7 +112,7 @@ php tests/Live/acl-test.php --joomla=D:/laragon/www/joomla --url=http://joomla.t
     --php=D:/laragon/bin/php/php-8.3.13-Win32-vs16-x64/php.exe
 ```
 
-Creates throwaway Manager, Administrator, Super User and Registered users with random passwords through the
+Creates throwaway Manager, Administrator, Super User and two Registered users with random passwords through the
 Joomla CLI, drives the real forms over HTTP with session cookies and CSRF tokens, checks the database, and
 removes everything it created (users, members, plans, audit rows). Use a disposable site.
 
@@ -104,9 +122,15 @@ removes everything it created (users, members, plans, audit rows). Use a disposa
 | Manager | JSM admin pages return 403 (no `core.manage` by default) |
 | Administrator without JSM actions | Member list visible; export button and suspend form hidden; forged export, suspend and edit requests refused |
 | Super User | CSV export (BOM, audited); member detail; suspend with reason and actor, member then not entitled on the site; reactivate; plan created through the real Joomla form with preset interval, default currency, features and audit; invalid plan rejected; plan shown in the searchable list |
+| Billing (Phase 3) | Coupon created through the admin form; checkout shows the server-computed price with `no-store`; order without a CSRF token rejected; forged `total`, `price`, `discount`, `status` and `user_id` ignored; the order stays pending and grants no membership; the coupon use is reserved; a second member gets 404 for the order and can't cancel, renew or cancel the subscription; an Administrator without *Manage Subscriptions* sees no lifecycle or maintenance controls and forged requests change nothing; the order page has no task besides cancel; the Super User sees the order in the list, the lifecycle form carries the version, and a maintenance run is audited; the member cancels their own unpaid order and the coupon is released; a free trial activates immediately; the member schedules and withdraws a cancellation |
 | Joomla user deletion via com_users | Member row kept, flagged `user_deleted`, audited (plugin) |
+| Every page fetched | No PHP warning, notice or deprecation in the HTML (the site runs with error reporting `maximum`) |
 
-Last run (2026-12-10): **40 passed, 0 failed**.
+Last run (2026-12-10, after the Phase 3 install test): **70 passed, 0 failed**.
+
+Phase 3 browser check: the plan page's Subscribe / Start free trial button and the checkout page (trial
+line, total, auto-renew option) as a logged-in member. The new admin screens were exercised through the
+live HTTP test rather than viewed in the browser.
 
 Also checked in the browser on the test site: Plans list, plan edit form (type-dependent fields, Features
 tab, in-use notice), Members list and member detail in the administrator; plan listing and billing profile on

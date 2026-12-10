@@ -6,7 +6,9 @@
 |---|---|---|
 | Default Currency | THB | ISO 4217, 3 uppercase letters |
 | Grace Period (days) | 3 | Access kept after the end date while a renewal is pending. Plans can override it. |
-| Unpaid Order Expiry (hours) | 72 | |
+| Unpaid Order Expiry (hours) | 72 | Unpaid orders are cancelled after this, releasing any coupon. Orders with a payment slip awaiting review are kept. |
+| Renewal Lead Time (days) | 7 | 0–60. How early the renewal order of an auto-renewing subscription is issued. |
+| Maximum Renewal Attempts | 3 | 1–10. Unpaid renewal orders allowed before auto-renew is marked *failed*. |
 | Order / Invoice Number Prefix | JSM / INV | 1–8 characters, A–Z and 0–9 |
 | Upcoming Expirations Window | 14 days | Dashboard |
 | Dashboard List Size | 10 | 1–50 |
@@ -23,6 +25,11 @@
 | Single Plan | One plan (chosen in the menu item) | No | `/component/jsm/plan/<id>-<alias>` |
 | Member Dashboard | The member's status and subscriptions | Yes | `/component/jsm/member` |
 | Billing Profile | The member's billing details form | Yes | `/component/jsm/profile` |
+| My Orders | The member's orders | Yes | `/component/jsm/orders` |
+
+Checkout (`/component/jsm/checkout?plan_id=<id>`), order detail (`/component/jsm/orders/<id>`) and plan change
+(`/component/jsm/change?id=<subscription>`) need parameters, so they have no menu item type; plan pages and
+the member dashboard link to them. All of them require login and are never cached.
 
 Guests opening a login-only page are sent to the Joomla login and brought back afterwards. Plan pages honour
 each plan's **Access** level and, on multilingual sites, its **Language**; a plan the visitor may not see
@@ -39,14 +46,20 @@ in the Joomla site timezone (**Global Configuration → Server → Website Time 
 | Action | Purpose |
 |---|---|
 | Access Administration Interface | Opening JSM in the administrator. Joomla grants it to *Administrator* by default, not to *Manager* |
-| Create / Edit / Edit State / Delete | Plans |
+| Create / Edit / Edit State / Delete | Plans and coupons |
 | Manage Members | Add and edit members, suspend and reactivate |
-| Manage Subscriptions | Lifecycle changes |
+| Manage Subscriptions | Suspend, resume and cancel subscriptions, cancel unpaid orders, run billing maintenance |
 | Approve Payments | **Payment officer.** Approve or reject manual payments. Every decision is written to the audit log. |
 | Record Refunds | Refunds |
 | View Reports / Export Data | Reports and CSV export (member export needs *Export Data*) |
 
 Only Super Users have the JSM-specific actions until you grant them.
+
+## Billing maintenance
+
+Expiring unpaid orders, moving subscriptions into the grace period and to *expired*, ending subscriptions
+cancelled at period end, and issuing renewal orders all run in **Subscriptions → Run Maintenance**. Each run
+is recorded in the audit log. Phase 6 runs the same service from a Joomla scheduled task.
 
 ## System plugin
 

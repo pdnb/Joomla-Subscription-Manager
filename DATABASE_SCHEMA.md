@@ -1,4 +1,4 @@
-# Database Schema (v1.1.0)
+# Database Schema (v1.2.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -12,7 +12,7 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 | 4 | `#__jsm_members` | Billing and profile extras, 1:1 with `#__users` | UNIQUE user_id (no FK to `#__users`, by design) |
 | 5 | `#__jsm_orders` | Orders: new, renewal, upgrade, downgrade | UNIQUE order_number; FK member, subscription, coupon, method RESTRICT |
 | 6 | `#__jsm_order_items` | **Price and plan snapshot** at order time | FK order, plan RESTRICT |
-| 7 | `#__jsm_subscriptions` | Subscription state. `status` and `auto_renew_status` are separate columns. `version` is used for optimistic locking. | FK member, plan RESTRICT |
+| 7 | `#__jsm_subscriptions` | Subscription state. `status` and `auto_renew_status` are separate columns. `version` is used for optimistic locking. `pending_plan_id` (1.2.0) holds a scheduled downgrade. | FK member, plan, pending plan RESTRICT |
 | 8 | `#__jsm_subscription_history` | Every state change, with actor and reason | UNIQUE (payment_id, action) blocks duplicate activation from one payment |
 | 9 | `#__jsm_payments` | Payment attempts, slip metadata, verification | UNIQUE payment_number, idempotency_key, (provider, provider_reference) |
 | 10 | `#__jsm_transactions` | Money movements: charge, refund, adjustment, chargeback | UNIQUE (provider, provider_reference, type) |
@@ -36,10 +36,23 @@ Recognised revenue = `SUM(amount - refunded_amount)` over `#__jsm_payments` whos
 |---|---|---|
 | 1.0.0 | `1.0.0.sql` | Baseline (no-op) |
 | 1.1.0 | `1.1.0.sql` | `ALTER TABLE #__jsm_plans ADD INDEX idx_catalog (state, access, language, ordering)` for the public plan listing |
+| 1.2.0 | `1.2.0.sql` | `#__jsm_subscriptions.pending_plan_id` with `idx_pending_plan` and FK `fk_jsm_subscriptions_pending_plan` → plans (RESTRICT); 21 foreign keys in total |
 
 Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
-idempotent repair in `script.php` (`INDEX_REPAIRS`) for reinstalls over retained tables. Phase 5 will add the
+idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables. Phase 5 will add the
 protected-download tables this way.
+
+### Order and coupon values
+
+* `#__jsm_orders.status`: `pending` → `paid`, `failed`, `cancelled` or `expired`; `paid` → `refunded`
+  (Phase 4). `order_type`: `new`, `renewal`, `upgrade`, `downgrade`. Order numbers are `<prefix>-<6-digit id>`.
+* `#__jsm_order_items` copies the plan's title, type, price, currency, interval, duration, trial and lifetime
+  flag at order time; billing reads the snapshot, never the live plan.
+* `#__jsm_coupon_usages.status`: `reserved` (open order) → `applied` (paid) or `released` (cancelled or
+  expired). `#__jsm_coupons.usage_count` counts reserved and applied uses.
+* `#__jsm_subscription_history.action`: `create`, `activate`, `renew`, `upgrade`, `downgrade`,
+  `change_scheduled`, `change_cleared`, `cancel`, `cancel_scheduled`, `cancel_undone`, `auto_renew`, `suspend`,
+  `resume`, `grace`, `expire`, `fail`, `renewal_failed`.
 
 ### Member status values
 

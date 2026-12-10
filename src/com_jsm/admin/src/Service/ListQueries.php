@@ -22,6 +22,9 @@ final class ListQueries
 {
     public const PLAN_ORDERING   = ['p.id', 'p.title', 'p.plan_type', 'p.price', 'p.state', 'p.ordering', 'subscriber_count'];
     public const MEMBER_ORDERING = ['m.id', 'u.name', 'u.username', 'u.email', 'm.status', 'm.created', 'active_count'];
+    public const SUBSCRIPTION_ORDERING = ['s.id', 'u.name', 'p.title', 's.status', 's.end_date', 's.created'];
+    public const ORDER_ORDERING = ['o.id', 'o.order_number', 'u.name', 'o.status', 'o.total', 'o.created', 'o.paid_at'];
+    public const COUPON_ORDERING = ['c.id', 'c.code', 'c.state', 'c.usage_count', 'c.ends_at'];
 
     /**
      * @param array{search?: string, state?: string|int|null, plan_type?: string, category_id?: int|string, ordering?: string, direction?: string} $f
@@ -137,6 +140,139 @@ final class ListQueries
         }
 
         return $q->order(self::orderClause($db, $f, self::MEMBER_ORDERING, 'm.id'));
+    }
+
+    /**
+     * @param array{search?: string, status?: string, plan_id?: int|string, auto_renew?: string, expiring?: string, ordering?: string, direction?: string} $f
+     */
+    public static function subscriptions(DatabaseInterface $db, array $f, ?\DateTimeImmutable $now = null): QueryInterface
+    {
+        $q = $db->createQuery()
+            ->select($db->quoteName([
+                's.id', 's.user_id', 's.member_id', 's.plan_id', 's.pending_plan_id', 's.status', 's.auto_renew_status', 's.start_date',
+                's.end_date', 's.grace_end', 's.next_billing_at', 's.cancel_at_period_end', 's.renewal_count', 's.created',
+            ]))
+            ->select($db->quoteName(['u.name', 'u.email', 'p.title'], ['name', 'email', 'plan_title']))
+            ->from($db->quoteName('#__jsm_subscriptions', 's'))
+            ->join('LEFT', $db->quoteName('#__users', 'u'), $db->quoteName('u.id') . ' = ' . $db->quoteName('s.user_id'))
+            ->join('INNER', $db->quoteName('#__jsm_plans', 'p'), $db->quoteName('p.id') . ' = ' . $db->quoteName('s.plan_id'));
+
+        if (!empty($f['status'])) {
+            $status = (string) $f['status'];
+            $q->where($db->quoteName('s.status') . ' = :status')->bind(':status', $status);
+        }
+
+        if (!empty($f['plan_id'])) {
+            $planId = (int) $f['plan_id'];
+            $q->where($db->quoteName('s.plan_id') . ' = :plan')->bind(':plan', $planId, ParameterType::INTEGER);
+        }
+
+        if (!empty($f['auto_renew'])) {
+            $auto = (string) $f['auto_renew'];
+            $q->where($db->quoteName('s.auto_renew_status') . ' = :auto')->bind(':auto', $auto);
+        }
+
+        if (!empty($f['expiring']) && ctype_digit((string) $f['expiring'])) {
+            $from  = ($now ?? new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d H:i:s');
+            $until = ($now ?? new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->modify('+' . (int) $f['expiring'] . ' days')->format('Y-m-d H:i:s');
+            $q->where($db->quoteName('s.status') . " IN ('active', 'grace')")
+                ->where($db->quoteName('s.end_date') . ' >= :efrom')
+                ->where($db->quoteName('s.end_date') . ' < :euntil')
+                ->bind(':efrom', $from)
+                ->bind(':euntil', $until);
+        }
+
+        $search = trim((string) ($f['search'] ?? ''));
+
+        if ($search !== '') {
+            if (stripos($search, 'id:') === 0) {
+                $id = (int) substr($search, 3);
+                $q->where($db->quoteName('s.id') . ' = :sid')->bind(':sid', $id, ParameterType::INTEGER);
+            } else {
+                $like = '%' . str_replace(' ', '%', $search) . '%';
+                $q->where('(' . $db->quoteName('u.name') . ' LIKE :s1 OR ' . $db->quoteName('u.email') . ' LIKE :s2 OR ' . $db->quoteName('p.title') . ' LIKE :s3)')
+                    ->bind(':s1', $like)->bind(':s2', $like)->bind(':s3', $like);
+            }
+        }
+
+        return $q->order(self::orderClause($db, $f, self::SUBSCRIPTION_ORDERING, 's.id'));
+    }
+
+    /**
+     * @param array{search?: string, status?: string, order_type?: string, ordering?: string, direction?: string} $f
+     */
+    public static function orders(DatabaseInterface $db, array $f): QueryInterface
+    {
+        $q = $db->createQuery()
+            ->select($db->quoteName([
+                'o.id', 'o.order_number', 'o.user_id', 'o.subscription_id', 'o.order_type', 'o.status', 'o.subtotal', 'o.discount_total',
+                'o.total', 'o.currency', 'o.coupon_code', 'o.expires_at', 'o.paid_at', 'o.created',
+            ]))
+            ->select($db->quoteName(['u.name', 'u.email', 'i.plan_title'], ['name', 'email', 'plan_title']))
+            ->from($db->quoteName('#__jsm_orders', 'o'))
+            ->join('LEFT', $db->quoteName('#__users', 'u'), $db->quoteName('u.id') . ' = ' . $db->quoteName('o.user_id'))
+            ->join('LEFT', $db->quoteName('#__jsm_order_items', 'i'), $db->quoteName('i.order_id') . ' = ' . $db->quoteName('o.id'));
+
+        if (!empty($f['status'])) {
+            $status = (string) $f['status'];
+            $q->where($db->quoteName('o.status') . ' = :status')->bind(':status', $status);
+        }
+
+        if (!empty($f['order_type'])) {
+            $type = (string) $f['order_type'];
+            $q->where($db->quoteName('o.order_type') . ' = :otype')->bind(':otype', $type);
+        }
+
+        $search = trim((string) ($f['search'] ?? ''));
+
+        if ($search !== '') {
+            if (stripos($search, 'id:') === 0) {
+                $id = (int) substr($search, 3);
+                $q->where($db->quoteName('o.id') . ' = :sid')->bind(':sid', $id, ParameterType::INTEGER);
+            } else {
+                $like = '%' . str_replace(' ', '%', $search) . '%';
+                $q->where('(' . implode(' OR ', [
+                    $db->quoteName('o.order_number') . ' LIKE :s1',
+                    $db->quoteName('u.name') . ' LIKE :s2',
+                    $db->quoteName('u.email') . ' LIKE :s3',
+                    $db->quoteName('o.coupon_code') . ' LIKE :s4',
+                ]) . ')')->bind(':s1', $like)->bind(':s2', $like)->bind(':s3', $like)->bind(':s4', $like);
+            }
+        }
+
+        return $q->order(self::orderClause($db, $f, self::ORDER_ORDERING, 'o.id'));
+    }
+
+    /**
+     * @param array{search?: string, state?: string|int|null, ordering?: string, direction?: string} $f
+     */
+    public static function coupons(DatabaseInterface $db, array $f): QueryInterface
+    {
+        $q = $db->createQuery()
+            ->select($db->quoteName([
+                'c.id', 'c.code', 'c.title', 'c.discount_type', 'c.discount_value', 'c.currency', 'c.starts_at', 'c.ends_at',
+                'c.usage_limit', 'c.usage_count', 'c.per_member_limit', 'c.state', 'c.created',
+            ]))
+            ->from($db->quoteName('#__jsm_coupons', 'c'));
+
+        $state = $f['state'] ?? '';
+
+        if (is_numeric($state)) {
+            $state = (int) $state;
+            $q->where($db->quoteName('c.state') . ' = :state')->bind(':state', $state, ParameterType::INTEGER);
+        } elseif ($state !== '*') {
+            $q->where($db->quoteName('c.state') . ' IN (0, 1)');
+        }
+
+        $search = trim((string) ($f['search'] ?? ''));
+
+        if ($search !== '') {
+            $like = '%' . str_replace(' ', '%', $search) . '%';
+            $q->where('(' . $db->quoteName('c.code') . ' LIKE :s1 OR ' . $db->quoteName('c.title') . ' LIKE :s2)')
+                ->bind(':s1', $like)->bind(':s2', $like);
+        }
+
+        return $q->order(self::orderClause($db, $f, self::COUPON_ORDERING, 'c.id'));
     }
 
     /**

@@ -13,14 +13,27 @@ use Jsm\Component\Jsm\Administrator\Domain\Clock;
 use Joomla\Database\DatabaseInterface;
 
 /**
- * Builds JSM business services with shared dependencies. One instance per request.
+ * Builds JSM business services with shared dependencies. One instance per request: the billing services share a
+ * single TransactionRunner, so nested operations join one database transaction.
  */
 final class ServiceFactory
 {
     private ?AuditLogService $auditLog = null;
+    private ?TransactionRunner $tx = null;
+    private ?SubscriptionHistory $history = null;
+    private ?CouponService $coupons = null;
+    private ?OrderService $orders = null;
+    private ?SubscriptionService $subscriptions = null;
+    private ?OrderFulfilmentService $fulfilment = null;
+    private ?CheckoutService $checkout = null;
+    private ?Settings $settings = null;
 
-    public function __construct(private readonly DatabaseInterface $db, private readonly Clock $clock)
-    {
+    /** @param Settings|\Closure(): Settings|null $settingsSource component options, or a loader called on first use */
+    public function __construct(
+        private readonly DatabaseInterface $db,
+        private readonly Clock $clock,
+        private readonly Settings|\Closure|null $settingsSource = null
+    ) {
     }
 
     public function clock(): Clock
@@ -28,14 +41,34 @@ final class ServiceFactory
         return $this->clock;
     }
 
+    public function db(): DatabaseInterface
+    {
+        return $this->db;
+    }
+
+    public function settings(): Settings
+    {
+        if ($this->settings === null) {
+            $source         = $this->settingsSource;
+            $this->settings = $source instanceof \Closure ? $source() : ($source ?? new Settings());
+        }
+
+        return $this->settings;
+    }
+
     public function auditLog(): AuditLogService
     {
         return $this->auditLog ??= new AuditLogService($this->db, $this->clock);
     }
 
-    public function plans(string $defaultCurrency = 'THB'): PlanService
+    public function transactions(): TransactionRunner
     {
-        return new PlanService($this->db, $this->clock, $this->auditLog(), $defaultCurrency);
+        return $this->tx ??= new TransactionRunner($this->db);
+    }
+
+    public function plans(?string $defaultCurrency = null): PlanService
+    {
+        return new PlanService($this->db, $this->clock, $this->auditLog(), $defaultCurrency ?? $this->settings()->defaultCurrency);
     }
 
     public function planCatalog(): PlanCatalogService
@@ -48,9 +81,74 @@ final class ServiceFactory
         return new MemberService($this->db, $this->clock, $this->auditLog());
     }
 
-    public function db(): DatabaseInterface
+    public function coupons(): CouponService
     {
-        return $this->db;
+        return $this->coupons ??= new CouponService($this->db, $this->clock, $this->auditLog(), $this->transactions());
+    }
+
+    public function orders(): OrderService
+    {
+        return $this->orders ??= new OrderService(
+            $this->db,
+            $this->clock,
+            $this->auditLog(),
+            $this->transactions(),
+            $this->coupons(),
+            $this->history(),
+            $this->settings()
+        );
+    }
+
+    public function subscriptions(): SubscriptionService
+    {
+        return $this->subscriptions ??= new SubscriptionService(
+            $this->db,
+            $this->clock,
+            $this->auditLog(),
+            $this->transactions(),
+            $this->orders(),
+            $this->history()
+        );
+    }
+
+    public function fulfilment(): OrderFulfilmentService
+    {
+        return $this->fulfilment ??= new OrderFulfilmentService(
+            $this->db,
+            $this->clock,
+            $this->auditLog(),
+            $this->transactions(),
+            $this->orders(),
+            $this->subscriptions()
+        );
+    }
+
+    public function checkout(): CheckoutService
+    {
+        return $this->checkout ??= new CheckoutService(
+            $this->db,
+            $this->clock,
+            $this->transactions(),
+            $this->members(),
+            $this->planCatalog(),
+            $this->coupons(),
+            $this->orders(),
+            $this->subscriptions(),
+            $this->fulfilment()
+        );
+    }
+
+    public function maintenance(): BillingMaintenanceService
+    {
+        return new BillingMaintenanceService(
+            $this->db,
+            $this->clock,
+            $this->auditLog(),
+            $this->orders(),
+            $this->subscriptions(),
+            $this->checkout(),
+            $this->settings()
+        );
     }
 
     public function memberPortal(): MemberPortalService
@@ -61,5 +159,10 @@ final class ServiceFactory
     public function dashboardStats(\DateTimeZone $siteZone): DashboardStatsService
     {
         return new DashboardStatsService($this->db, $this->clock, $siteZone);
+    }
+
+    private function history(): SubscriptionHistory
+    {
+        return $this->history ??= new SubscriptionHistory($this->db, $this->clock);
     }
 }

@@ -4,17 +4,18 @@
  * Automated installation lifecycle test for pkg_jsm against a real Joomla 6 site.
  *
  *   php tests/Install/install-test.php --joomla=D:/laragon/www/joomla --url=http://joomla.test \
- *       [--php=D:/laragon/bin/php/php-8.3.13-Win32-vs16-x64/php.exe] [--reset]
+ *       [--php=D:/laragon/bin/php/php-8.3.13-Win32-vs16-x64/php.exe] [--reset] [--from=<older pkg_jsm zip>]
  *
  * --reset  uninstalls JSM and DROPS all #__jsm_* tables first so the run starts from a clean install.
  *          Use it only on a disposable test site.
+ * --from   installs this older package first, so the main install is a real upgrade from that release.
  *
  * Exit code 0 = all checks passed.
  */
 
 declare(strict_types=1);
 
-$opts = getopt('', ['joomla:', 'url:', 'php::', 'reset']);
+$opts = getopt('', ['joomla:', 'url:', 'php::', 'reset', 'from::']);
 
 if (empty($opts['joomla']) || empty($opts['url'])) {
     fwrite(STDERR, "Usage: php tests/Install/install-test.php --joomla=<site path> --url=<site url> [--php=<php binary>] [--reset]\n");
@@ -161,6 +162,8 @@ $extId = static fn (string $element) => $one("SELECT extension_id FROM {$p}exten
 $jsmTables = static fn (): int => (int) $one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '" . $db->real_escape_string(str_replace('_', '\\_', $p) . 'jsm\\_') . "%'");
 $schema = static fn () => $one("SELECT s.version_id FROM {$p}schemas s JOIN {$p}extensions e USING (extension_id) WHERE e.element = 'com_jsm'");
 $hasIndex = static fn (string $table, string $index): bool => (int) $one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}{$table}' AND INDEX_NAME = '" . $db->real_escape_string($index) . "'") > 0;
+$hasColumn = static fn (string $table, string $column): bool => (int) $one("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}{$table}' AND COLUMN_NAME = '" . $db->real_escape_string($column) . "'") > 0;
+$hasFk = static fn (string $name): bool => (int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = '" . $db->real_escape_string($name) . "'") > 0;
 $menus  = static fn (): int => (int) $one("SELECT COUNT(*) FROM {$p}menu WHERE client_id = 1 AND (link LIKE 'index.php?option=com_jsm%' OR link LIKE '%component=com_jsm%' OR link LIKE '%extension=com_jsm%')");
 
 $version = (string) simplexml_load_file($root . '/src/pkg_jsm.xml')->version;
@@ -194,22 +197,31 @@ if ($reset) {
     check($jsmTables() === 0, 'no #__jsm_* tables remain');
 }
 
+if (!empty($opts['from'])) {
+    step('Install the previous release');
+    [$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg((string) $opts['from']));
+    check($code === 0 && str_contains($out, 'installed successfully'), 'previous release installed', $code === 0 ? '' : $out);
+    $fromSchema = (string) $schema();
+    check($fromSchema !== '' && version_compare($fromSchema, $version, '<'), 'previous schema ' . $fromSchema . ' is older than ' . $version);
+}
+
 $cleanInstall = $jsmTables() === 0 && !$extId('com_jsm');
 
 // ---------------------------------------------------------------------------
-step($cleanInstall ? 'Clean install' : 'Install over existing JSM tables');
+step($cleanInstall ? 'Clean install' : (!empty($opts['from']) ? 'Upgrade from the previous release' : 'Install over existing JSM tables'));
 [$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($zip));
 check($code === 0 && str_contains($out, 'installed successfully'), 'Joomla installer reports success', $code === 0 ? '' : $out);
 check((bool) $extId('com_jsm') && (bool) $extId('pkg_jsm'), 'com_jsm and pkg_jsm registered');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE element = 'com_jsm'") === 1, 'com_jsm enabled');
 check($jsmTables() === 18, '18 #__jsm_* tables', (string) $jsmTables());
 check((int) $one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%' AND (ENGINE <> 'InnoDB' OR TABLE_COLLATION NOT LIKE 'utf8mb4%')") === 0, 'all tables InnoDB + utf8mb4');
-check((int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%'") === 20, '20 foreign keys');
+check((int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%'") === 21, '21 foreign keys');
 check($schema() === $version, 'schema version recorded', (string) $schema());
-check($menus() === 6, '6 admin menu entries', (string) $menus());
+check($menus() === 9, '9 admin menu entries', (string) $menus());
 check((int) $one("SELECT COUNT(*) FROM {$p}assets WHERE name = 'com_jsm'") === 1, 'ACL asset created');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plg_system_jsm installed and enabled');
 check($hasIndex('jsm_plans', 'idx_catalog'), 'plan catalogue index present');
+check($hasColumn('jsm_subscriptions', 'pending_plan_id') && $hasFk('fk_jsm_subscriptions_pending_plan'), 'scheduled plan change column and foreign key present (1.2.0)');
 
 foreach ([
     'administrator/components/com_jsm/services/provider.php',
@@ -225,6 +237,15 @@ foreach ([
     'components/com_jsm/forms/profile.xml',
     'administrator/components/com_jsm/forms/plan.xml',
     'administrator/components/com_jsm/forms/filter_members.xml',
+    'administrator/components/com_jsm/forms/coupon.xml',
+    'administrator/components/com_jsm/forms/filter_subscriptions.xml',
+    'administrator/components/com_jsm/forms/filter_orders.xml',
+    'administrator/components/com_jsm/forms/filter_coupons.xml',
+    'administrator/components/com_jsm/src/Service/CheckoutService.php',
+    'administrator/components/com_jsm/tmpl/subscription/default.php',
+    'components/com_jsm/tmpl/checkout/default.php',
+    'components/com_jsm/tmpl/orders/default.xml',
+    'components/com_jsm/tmpl/member/default_actions.php',
     'plugins/system/jsm/services/provider.php',
     'plugins/system/jsm/src/Extension/Jsm.php',
     'components/com_jsm/language/th-TH/com_jsm.ini',
@@ -326,7 +347,7 @@ check($code === 0, 'upgrade installer reports success', $code === 0 ? '' : $out)
 check($schema() === $probeVersion, 'schema advanced to ' . $probeVersion, (string) $schema());
 check((int) $one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}jsm_audit_logs' AND INDEX_NAME = 'idx_install_probe'") > 0, 'update SQL applied');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'existing data kept across upgrade');
-check($menus() === 6, 'menu entries not duplicated', (string) $menus());
+check($menus() === 9, 'menu entries not duplicated', (string) $menus());
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 0, 'upgrade keeps an administrator-disabled plugin disabled');
 
 // ---------------------------------------------------------------------------
@@ -348,10 +369,13 @@ step('Reinstall over retained data');
 $db->query("ALTER TABLE {$p}jsm_audit_logs DROP INDEX idx_install_probe");
 // Simulate tables retained from 1.0.0 (before the catalogue index existed).
 $db->query("ALTER TABLE {$p}jsm_plans DROP INDEX idx_catalog");
+// ... and from 1.1.0 (before scheduled plan changes).
+$db->query("ALTER TABLE {$p}jsm_subscriptions DROP FOREIGN KEY fk_jsm_subscriptions_pending_plan, DROP INDEX idx_pending_plan, DROP COLUMN pending_plan_id");
 [$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($zip));
 check($code === 0, 'reinstall succeeds', $code === 0 ? '' : $out);
 check($schema() === $version, 'schema version ' . $version, (string) $schema());
 check($hasIndex('jsm_plans', 'idx_catalog'), 'postflight repaired the index missing from retained older tables');
+check($hasColumn('jsm_subscriptions', 'pending_plan_id') && $hasFk('fk_jsm_subscriptions_pending_plan'), 'postflight repaired the 1.2.0 column and foreign key on retained 1.1.0 tables');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plugin enabled again after reinstall');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'retained data visible after reinstall');
 $db->query("DELETE FROM {$p}jsm_audit_logs WHERE action = '{$marker}'");

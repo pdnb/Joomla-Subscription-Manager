@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fields name="filter">
+		<field name="search" type="text" inputmode="search" label="COM_JSM_FILTER_SEARCH_ORDERS" description="COM_JSM_FILTER_SEARCH_ORDERS_DESC" hint="JSEARCH_FILTER" />
+		<field name="status" type="list" label="JSTATUS" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_ORDER_STATUS</option>
+			<option value="pending">COM_JSM_ORDER_STATUS_PENDING</option>
+			<option value="paid">COM_JSM_ORDER_STATUS_PAID</option>
+			<option value="failed">COM_JSM_ORDER_STATUS_FAILED</option>
+			<option value="cancelled">COM_JSM_ORDER_STATUS_CANCELLED</option>
+			<option value="expired">COM_JSM_ORDER_STATUS_EXPIRED</option>
+			<option value="refunded">COM_JSM_ORDER_STATUS_REFUNDED</option>
+		</field>
+		<field name="order_type" type="list" label="COM_JSM_FIELD_ORDER_TYPE" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_ORDER_TYPE</option>
+			<option value="new">COM_JSM_ORDER_TYPE_NEW</option>
+			<option value="renewal">COM_JSM_ORDER_TYPE_RENEWAL</option>
+			<option value="upgrade">COM_JSM_ORDER_TYPE_UPGRADE</option>
+			<option value="downgrade">COM_JSM_ORDER_TYPE_DOWNGRADE</option>
+		</field>
+	</fields>
+	<fields name="list">
+		<field name="fullordering" type="list" label="JGLOBAL_SORT_BY" class="js-select-submit-on-change" default="o.id DESC" validate="options">
+			<option value="">JGLOBAL_SORT_BY</option>
+			<option value="o.created DESC">COM_JSM_SORT_CREATED_DESC</option>
+			<option value="o.created ASC">COM_JSM_SORT_CREATED_ASC</option>
+			<option value="o.total DESC">COM_JSM_SORT_TOTAL_DESC</option>
+			<option value="u.name ASC">COM_JSM_SORT_NAME_ASC</option>
+			<option value="o.id ASC">JGRID_HEADING_ID_ASC</option>
+			<option value="o.id DESC">JGRID_HEADING_ID_DESC</option>
+		</field>
+		<field name="limit" type="limitbox" label="JGLOBAL_LIST_LIMIT" default="25" class="js-select-submit-on-change" />
+	</fields>
+</form>

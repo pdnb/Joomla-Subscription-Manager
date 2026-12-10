@@ -1,6 +1,6 @@
 # Security
 
-These controls exist as of 1.1.0 (Phases 1–2). Later phases add their own controls to this document.
+These controls exist as of 1.2.0 (Phases 1–3). Later phases add their own controls to this document.
 
 | Control | Implementation |
 |---|---|
@@ -22,6 +22,13 @@ These controls exist as of 1.1.0 (Phases 1–2). Later phases add their own cont
 | Login gate | The site `Dispatcher` redirects guests on member views to `com_users` login with a return URL. The view re-checks identity (defence in depth). The install test covers this over HTTP. |
 | Cache | Member and profile views call `allowCache(false)` and send `Cache-Control: private, no-store`. The controller allows Joomla caching only for the public plan views and only for guests. |
 | Information disclosure | Unpublished plans and plans above the visitor's access level return the same 404 as missing ones. |
+| Activation only on verified payment | A subscription becomes active only through `OrderFulfilmentService::onPaymentSucceeded()`. It requires a payment with status `succeeded` that belongs to that order and matches its total and currency exactly. Anything else is refused and audited (`order.payment_rejected`). Placing an order, submitting a form or uploading a slip never activates anything. Zero-total orders are the only exception (`fulfilZeroTotal`). Integration tests cover pending, unverified, wrong-order, wrong-amount and wrong-currency payments. |
+| Idempotent fulfilment | A payment is applied once: the history check and `UNIQUE (payment_id, action)` turn a repeat into a no-op. A payment for an order that was already paid by another payment, or that is closed, is not applied; it is audited for refund. |
+| Prices from the server only | Checkout reads only the plan id, coupon code and auto-renew choice from the request. Price, discount, trial and terms are computed from the database; the live test posts forged `total`, `price`, `status` and `user_id` fields and confirms they are ignored. Order items snapshot the plan so later plan edits never change a sold order. |
+| Transactions and locking | Each multi-row change runs in one transaction (`TransactionRunner`; nested calls join it, avoiding MySQL's implicit commit). Rows are locked with `SELECT … FOR UPDATE` in a fixed order: member → subscription → order → coupon → payment. Coupon rows are locked while an order is priced, so usage limits can't be overrun. |
+| Optimistic locking | Every subscription update increments `version`. Admin lifecycle forms post the version they showed, and a stale screen is refused (`COM_JSM_ERROR_SUBSCRIPTION_STALE`). |
+| Order and subscription isolation (IDOR) | Site services take the user id from the session (`CurrentBuyer`) and look orders and subscriptions up by id *and* owner. Another member's id behaves as not found (404), never 403. Integration and live tests try every member action against another member's records. |
+| Billing permissions | Subscription suspend/resume/cancel, admin order cancel and maintenance need `jsm.subscription.manage`; coupons use the core create/edit/edit-state/delete actions. There is deliberately no admin task that marks an order paid. All member tasks are POST with a CSRF token. |
 | File storage | Slips go to a configurable private path outside the web root (implemented in Phase 4). |
 
 To report a vulnerability, contact the maintainers privately; don't open a public issue.

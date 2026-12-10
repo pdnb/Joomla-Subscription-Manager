@@ -1,0 +1,46 @@
+<?php
+
+/**
+ * @package     JSM - Joomla Subscription Manager
+ * @license     GNU General Public License version 2 or later
+ */
+
+declare(strict_types=1);
+
+namespace Jsm\Component\Jsm\Administrator\View\Coupons;
+
+use Jsm\Component\Jsm\Administrator\View\ListView;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Toolbar\Toolbar;
+use Joomla\CMS\Toolbar\ToolbarHelper;
+
+// phpcs:disable PSR1.Files.SideEffects
+\defined('_JEXEC') or die;
+// phpcs:enable PSR1.Files.SideEffects
+
+class HtmlView extends ListView
+{
+    protected function addToolbar(Toolbar $toolbar): void
+    {
+        $user = $this->getCurrentUser();
+
+        ToolbarHelper::title(Text::_('COM_JSM_COUPONS_TITLE'), 'tags');
+
+        if ($user->authorise('core.create', 'com_jsm')) {
+            $toolbar->addNew('coupon.add');
+        }
+
+        if ($user->authorise('core.edit.state', 'com_jsm')) {
+            $toolbar->publish('coupons.publish')->listCheck(true);
+            $toolbar->unpublish('coupons.unpublish')->listCheck(true);
+            $toolbar->archive('coupons.archive')->listCheck(true);
+            $toolbar->trash('coupons.trash')->listCheck(true);
+        }
+
+        if ((string) $this->state?->get('filter.state') === '-2' && $user->authorise('core.delete', 'com_jsm')) {
+            $toolbar->delete('coupons.delete', 'JTOOLBAR_DELETE_FROM_TRASH')->message('JGLOBAL_CONFIRM_DELETE')->listCheck(true);
+        }
+
+        $this->addPreferences($toolbar);
+    }
+}
