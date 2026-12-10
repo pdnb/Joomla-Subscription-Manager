@@ -13,6 +13,9 @@
 3. Open **Components → Subscription Manager**.
 4. Open **Options** and set the default currency and grace period. Under **Permissions**, grant
    **Approve Payments** only to your payment officers' group.
+5. Configure the payment plugins and publish the methods you want (see
+   [PAYMENT_INTEGRATION.md](PAYMENT_INTEGRATION.md)). The package installs and enables the three
+   `jsmpayment` plugins, but every payment method starts unpublished.
 
 ## Upgrade
 
@@ -28,6 +31,11 @@ plugin if you disabled it. Verified on a live Joomla 6.0.3 site (see TESTING.md)
 the Subscriptions, Orders and Coupons admin menus and two options (*Renewal Lead Time*, *Maximum Renewal
 Attempts*). A reinstall over tables retained from 1.1.0 adds the column in the install script. Verified as a
 real 1.1.0 → 1.2.0 upgrade on a live Joomla 6.0.3 site.
+
+**1.2.0 → 1.3.0** adds payment columns and the refund idempotency key (`1.3.0.sql`), seeds three unpublished
+payment methods, installs the bank, PromptPay and payment gateway plugins (enabled because they are new), and
+adds the Payments, Payment Methods and Webhook Events menus. Uninstalling removes the plugins but keeps all
+payment records. Verified as a real 1.2.0 → 1.3.0 upgrade on the local Joomla 6.0.3 site.
 
 ## Uninstall: data is retained
 

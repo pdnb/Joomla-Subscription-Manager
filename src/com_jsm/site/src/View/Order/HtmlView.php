@@ -9,7 +9,9 @@ declare(strict_types=1);
 
 namespace Jsm\Component\Jsm\Site\View\Order;
 
+use Jsm\Component\Jsm\Administrator\Domain\Money;
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
+use Jsm\Component\Jsm\Administrator\Domain\PaymentStatus;
 use Jsm\Component\Jsm\Administrator\Helper\Services;
 use Jsm\Component\Jsm\Site\View\MemberPage;
 use Joomla\CMS\Language\Text;
@@ -27,6 +29,15 @@ class HtmlView extends MemberPage
 
     protected bool $canCancel = false;
 
+    /** @var list<object> payment methods the member may choose (pending order with an amount due) */
+    protected array $methods = [];
+
+    /** @var list<object> */
+    protected array $payments = [];
+
+    /** An open payment (awaiting payer action or verification) the member should continue with. */
+    protected ?object $openPayment = null;
+
     public function display($tpl = null): void
     {
         $this->prepare('order', 'COM_JSM_ORDER_TITLE');
@@ -41,6 +52,18 @@ class HtmlView extends MemberPage
         }
 
         $this->canCancel = $this->order->status === 'pending' && !$orders->hasPaymentInFlight($id);
+        $this->payments  = $orders->payments($id);
+
+        foreach ($this->payments as $payment) {
+            if (\in_array($payment->status, PaymentStatus::awaitingValues(), true)) {
+                $this->openPayment = $payment;
+            }
+        }
+
+        if ($this->order->status === 'pending' && !Money::of((string) $this->order->total, (string) $this->order->currency)->isZero()
+            && ($this->openPayment === null || $this->openPayment->status === PaymentStatus::Pending->value)) {
+            $this->methods = Services::get()->payments()->availableMethods($this->order);
+        }
 
         parent::display($tpl);
     }

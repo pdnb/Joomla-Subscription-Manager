@@ -42,6 +42,7 @@ class SubscriptionsController extends BaseController
 
         $this->setRedirect($return, Text::sprintf(
             'COM_JSM_MAINTENANCE_DONE',
+            $r['payments_expired'],
             $r['orders_expired'],
             $r['grace'],
             $r['expired'],

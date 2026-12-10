@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fields name="filter">
+		<field name="search" type="text" inputmode="search" label="COM_JSM_FILTER_SEARCH_WEBHOOKS" hint="JSEARCH_FILTER" />
+		<field name="status" type="list" label="JSTATUS" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_WEBHOOK_STATUS</option>
+			<option value="received">COM_JSM_WEBHOOK_STATUS_RECEIVED</option>
+			<option value="processed">COM_JSM_WEBHOOK_STATUS_PROCESSED</option>
+			<option value="ignored">COM_JSM_WEBHOOK_STATUS_IGNORED</option>
+			<option value="rejected">COM_JSM_WEBHOOK_STATUS_REJECTED</option>
+			<option value="failed">COM_JSM_WEBHOOK_STATUS_FAILED</option>
+		</field>
+		<field name="provider" type="list" label="COM_JSM_HEADING_METHOD" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_METHOD</option>
+			<option value="bank">COM_JSM_PROVIDER_BANK</option>
+			<option value="promptpay">COM_JSM_PROVIDER_PROMPTPAY</option>
+			<option value="gateway">COM_JSM_PROVIDER_GATEWAY</option>
+		</field>
+	</fields>
+	<fields name="list">
+		<field name="fullordering" type="list" label="JGLOBAL_SORT_BY" class="js-select-submit-on-change" default="w.id DESC" validate="options">
+			<option value="">JGLOBAL_SORT_BY</option>
+			<option value="w.received_at DESC">COM_JSM_SORT_CREATED_DESC</option>
+			<option value="w.received_at ASC">COM_JSM_SORT_CREATED_ASC</option>
+			<option value="w.id ASC">JGRID_HEADING_ID_ASC</option>
+			<option value="w.id DESC">JGRID_HEADING_ID_DESC</option>
+		</field>
+		<field name="limit" type="limitbox" label="JGLOBAL_LIST_LIMIT" default="25" class="js-select-submit-on-change" />
+	</fields>
+</form>

@@ -13,7 +13,7 @@
 | Upcoming Expirations Window | 14 days | Dashboard |
 | Dashboard List Size | 10 | 1–50 |
 | Private Storage Path | *(empty)* | An absolute path **outside the web root** for slips and protected files. Empty means `JPATH_ROOT/../jsm_private`. |
-| Max Slip Size | 5120 KB | |
+| Max Slip Size | 5120 KB | 100–20480. JPEG, PNG and PDF only. |
 
 ## Menu items
 
@@ -50,7 +50,7 @@ in the Joomla site timezone (**Global Configuration → Server → Website Time 
 | Manage Members | Add and edit members, suspend and reactivate |
 | Manage Subscriptions | Suspend, resume and cancel subscriptions, cancel unpaid orders, run billing maintenance |
 | Approve Payments | **Payment officer.** Approve or reject manual payments. Every decision is written to the audit log. |
-| Record Refunds | Refunds |
+| Record Refunds | Refund payments (through the provider, or record a manual refund) |
 | View Reports / Export Data | Reports and CSV export (member export needs *Export Data*) |
 
 Only Super Users have the JSM-specific actions until you grant them.
@@ -60,6 +60,16 @@ Only Super Users have the JSM-specific actions until you grant them.
 Expiring unpaid orders, moving subscriptions into the grace period and to *expired*, ending subscriptions
 cancelled at period end, and issuing renewal orders all run in **Subscriptions → Run Maintenance**. Each run
 is recorded in the audit log. Phase 6 runs the same service from a Joomla scheduled task.
+
+## Payment plugins
+
+The package installs and enables **JSM Payment - Bank Transfer**, **JSM Payment - PromptPay QR** and **JSM
+Payment - Payment Gateway**. Their settings (bank account, PromptPay ID, provider keys) are described in
+[PAYMENT_INTEGRATION.md](PAYMENT_INTEGRATION.md). Publish the methods in **Payment Methods** once
+configured.
+
+Billing maintenance also closes payments whose window has passed (manual methods after a 24-hour slip
+grace; provider payments only after asking the provider).
 
 ## System plugin
 

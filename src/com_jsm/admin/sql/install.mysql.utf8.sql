@@ -241,6 +241,7 @@ CREATE TABLE IF NOT EXISTS `#__jsm_payments` (
   `verified_at` datetime DEFAULT NULL,
   `verification_note` text,
   `failure_reason` varchar(500) DEFAULT NULL,
+  `instructions` text COMMENT 'JSON: instruction type and payer-facing display data (no secrets)',
   `expires_at` datetime DEFAULT NULL,
   `paid_at` datetime DEFAULT NULL,
   `created` datetime NOT NULL,
@@ -268,10 +269,14 @@ CREATE TABLE IF NOT EXISTS `#__jsm_transactions` (
   `provider` varchar(100) NOT NULL,
   `provider_reference` varchar(191) DEFAULT NULL,
   `provider_response` mediumtext COMMENT 'Sanitised provider response (no secrets)',
+  `idempotency_key` varchar(64) DEFAULT NULL COMMENT 'Sent to the provider with refund requests',
+  `note` varchar(500) DEFAULT NULL,
   `created_by` int unsigned DEFAULT NULL,
   `created` datetime NOT NULL,
+  `modified` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_provider_ref_type` (`provider`, `provider_reference`, `type`),
+  UNIQUE KEY `idx_idempotency` (`idempotency_key`),
   KEY `idx_payment` (`payment_id`),
   KEY `idx_order` (`order_id`),
   KEY `idx_created` (`created`),
@@ -426,3 +431,9 @@ CREATE TABLE IF NOT EXISTS `#__jsm_audit_logs` (
   KEY `idx_actor` (`actor_id`),
   KEY `idx_created` (`created`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;
+
+-- Payment methods provided by the jsmpayment plugins. Unpublished until an administrator configures the plugin.
+INSERT IGNORE INTO `#__jsm_payment_methods` (`plugin`, `title`, `description`, `supports_recurring`, `supports_refund`, `state`, `ordering`, `params`, `created`, `modified`) VALUES
+('bank', 'Bank transfer', '', 0, 0, 0, 1, '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+('promptpay', 'PromptPay QR', '', 0, 0, 0, 2, '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+('gateway', 'Card / online payment', '', 0, 1, 0, 3, '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP());

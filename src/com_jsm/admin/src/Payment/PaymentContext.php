@@ -1,0 +1,32 @@
+<?php
+
+/**
+ * @package     JSM - Joomla Subscription Manager
+ * @license     GNU General Public License version 2 or later
+ */
+
+declare(strict_types=1);
+
+namespace Jsm\Component\Jsm\Administrator\Payment;
+
+use Jsm\Component\Jsm\Administrator\Domain\Money;
+
+/** What a gateway may know about one JSM payment. Built by PaymentService from the database, never from input. */
+final class PaymentContext
+{
+    public function __construct(
+        public readonly int $paymentId,
+        public readonly string $paymentNumber,
+        public readonly string $idempotencyKey,
+        public readonly Money $amount,
+        public readonly string $orderNumber,
+        public readonly string $description,
+        public readonly \DateTimeImmutable $now,
+        public readonly \DateTimeImmutable $latestExpiry,
+        public readonly ?string $providerReference = null,
+        public readonly ?string $returnUrl = null,
+        public readonly ?string $cancelUrl = null,
+        public readonly ?string $payerEmail = null
+    ) {
+    }
+}

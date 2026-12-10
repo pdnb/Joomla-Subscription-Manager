@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Jsm\Component\Jsm\Administrator\Service;
 
 use Jsm\Component\Jsm\Administrator\Domain\Clock;
+use Jsm\Component\Jsm\Administrator\Payment\GatewayRegistry;
 use Joomla\Database\DatabaseInterface;
 
 /**
@@ -27,12 +28,19 @@ final class ServiceFactory
     private ?OrderFulfilmentService $fulfilment = null;
     private ?CheckoutService $checkout = null;
     private ?Settings $settings = null;
+    private ?PaymentService $payments = null;
+    private ?RefundService $refunds = null;
 
-    /** @param Settings|\Closure(): Settings|null $settingsSource component options, or a loader called on first use */
+    /**
+     * @param Settings|\Closure(): Settings|null               $settingsSource component options, or a loader called on first use
+     * @param GatewayRegistry|\Closure(): GatewayRegistry|null $gatewaySource  enabled jsmpayment gateways, loaded on first use
+     */
     public function __construct(
         private readonly DatabaseInterface $db,
         private readonly Clock $clock,
-        private readonly Settings|\Closure|null $settingsSource = null
+        private readonly Settings|\Closure|null $settingsSource = null,
+        private readonly GatewayRegistry|\Closure|null $gatewaySource = null,
+        private readonly ?string $webRoot = null
     ) {
     }
 
@@ -147,8 +155,34 @@ final class ServiceFactory
             $this->orders(),
             $this->subscriptions(),
             $this->checkout(),
-            $this->settings()
+            $this->settings(),
+            $this->payments()
         );
+    }
+
+    public function payments(): PaymentService
+    {
+        return $this->payments ??= new PaymentService(
+            $this->db,
+            $this->clock,
+            $this->auditLog(),
+            $this->transactions(),
+            $this->orders(),
+            $this->fulfilment(),
+            $this->gatewaySource ?? new GatewayRegistry(),
+            fn (): SlipStorage => new SlipStorage($this->settings()->privateStoragePath, $this->settings()->slipMaxKb * 1024, $this->webRoot),
+            $this->settings()->orderPrefix
+        );
+    }
+
+    public function refunds(): RefundService
+    {
+        return $this->refunds ??= new RefundService($this->db, $this->clock, $this->auditLog(), $this->transactions(), $this->payments());
+    }
+
+    public function webhooks(): WebhookService
+    {
+        return new WebhookService($this->db, $this->clock, $this->payments(), $this->refunds());
     }
 
     public function memberPortal(): MemberPortalService

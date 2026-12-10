@@ -81,6 +81,16 @@ return new class () implements InstallerScriptInterface {
             . ' ADD KEY `idx_pending_plan` (`pending_plan_id`),'
             . ' ADD CONSTRAINT `fk_jsm_subscriptions_pending_plan` FOREIGN KEY (`pending_plan_id`) REFERENCES `#__jsm_plans` (`id`) ON DELETE RESTRICT',
         ],
+        // added in 1.3.0
+        ['#__jsm_payments', 'instructions', "ADD COLUMN `instructions` text COMMENT 'JSON: instruction type and payer-facing display data (no secrets)' AFTER `failure_reason`"],
+        [
+            '#__jsm_transactions',
+            'idempotency_key',
+            "ADD COLUMN `idempotency_key` varchar(64) DEFAULT NULL COMMENT 'Sent to the provider with refund requests' AFTER `provider_response`,"
+            . ' ADD UNIQUE KEY `idx_idempotency` (`idempotency_key`)',
+        ],
+        ['#__jsm_transactions', 'note', 'ADD COLUMN `note` varchar(500) DEFAULT NULL AFTER `idempotency_key`'],
+        ['#__jsm_transactions', 'modified', 'ADD COLUMN `modified` datetime DEFAULT NULL AFTER `created`'],
     ];
 
     public function postflight(string $type, InstallerAdapter $adapter): bool

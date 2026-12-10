@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="plugin" group="jsmpayment" method="upgrade">
+	<name>plg_jsmpayment_promptpay</name>
+	<author>JSM Project</author>
+	<creationDate>2026-12</creationDate>
+	<copyright>(C) 2026 JSM Project</copyright>
+	<license>GNU General Public License version 2 or later</license>
+	<version>1.3.0</version>
+	<description>PLG_JSMPAYMENT_PROMPTPAY_XML_DESCRIPTION</description>
+	<namespace path="src">Jsm\Plugin\JsmPayment\PromptPay</namespace>
+	<files>
+		<folder plugin="promptpay">services</folder>
+		<folder>src</folder>
+		<folder>language</folder>
+	</files>
+	<languages folder="language">
+		<language tag="en-GB">en-GB/plg_jsmpayment_promptpay.ini</language>
+		<language tag="en-GB">en-GB/plg_jsmpayment_promptpay.sys.ini</language>
+		<language tag="th-TH">th-TH/plg_jsmpayment_promptpay.ini</language>
+		<language tag="th-TH">th-TH/plg_jsmpayment_promptpay.sys.ini</language>
+	</languages>
+	<config>
+		<fields name="params">
+			<fieldset name="basic">
+				<field name="note" type="note" label="PLG_JSMPAYMENT_PROMPTPAY_MANUAL_NOTE" class="alert alert-info" />
+				<field name="proxy_type" type="list" label="PLG_JSMPAYMENT_PROMPTPAY_FIELD_PROXY_TYPE" default="mobile" validate="options">
+					<option value="mobile">PLG_JSMPAYMENT_PROMPTPAY_PROXY_MOBILE</option>
+					<option value="national_id">PLG_JSMPAYMENT_PROMPTPAY_PROXY_NATIONAL_ID</option>
+					<option value="ewallet">PLG_JSMPAYMENT_PROMPTPAY_PROXY_EWALLET</option>
+				</field>
+				<field name="proxy_id" type="text" label="PLG_JSMPAYMENT_PROMPTPAY_FIELD_PROXY_ID" description="PLG_JSMPAYMENT_PROMPTPAY_FIELD_PROXY_ID_DESC" required="true" filter="string" maxlength="20" />
+				<field name="account_name" type="text" label="PLG_JSMPAYMENT_PROMPTPAY_FIELD_ACCOUNT_NAME" required="true" filter="string" maxlength="150" />
+				<field name="qr_expiry_minutes" type="number" label="PLG_JSMPAYMENT_PROMPTPAY_FIELD_EXPIRY" description="PLG_JSMPAYMENT_PROMPTPAY_FIELD_EXPIRY_DESC" default="30" min="5" max="1440" filter="integer" />
+			</fieldset>
+		</fields>
+	</config>
+</extension>

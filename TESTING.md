@@ -12,6 +12,19 @@ The integration tests create and drop the MySQL database named in `JSM_TEST_DB_N
 For safety, that name **must end in `_test`**. The tests load the real `install.mysql.utf8.sql` and use a
 minimal `jt_users`, `jt_categories` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
 
+## Phase 4 coverage
+
+| Area | Tests |
+|---|---|
+| PromptPay payloads match the reference implementation's published vectors (mobile, +66, dashes, national/tax ID, e-wallet, amount), CRC-16/CCITT-FALSE check value, invalid proxies and non-THB refused; PromptPay and bank gateways give QR/instructions with expiry and always answer *manual*; configuration errors | `PromptPayTest` |
+| Stripe signature: valid, any v1, v0 ignored, wrong secret, tampered body, stale/future timestamp, missing parts, zero tolerance; key/mode/currency configuration; Checkout Session request (form fields, minor units, idempotency key, API version, expiry capped) and response checks (HTTP errors, non-JSON, live object in test mode, non-HTTPS URL); verification outcomes; webhook classification and mode mismatch; refunds | `StripeCheckoutGatewayTest` (fake `HttpClient`, no network) |
+| Bank flow: slip → officer approval with exact amount → fulfilment, second approval refused; reject needs a reason and leaves the order payable; slip under review blocks a new payment; switching methods cancels the open one; IDOR on every member action; fake, non-uploaded and oversized slips refused; duplicate slip flagged; approval after the order was paid elsewhere keeps the money for refund without a second activation; provider payment paid only when reference, client reference, amount and currency match (four mismatch cases audited), officer approval refused, idempotent reconcile; open checkout blocks a second payment; late payment recorded as unapplied; provider outage; method publishing rules; expiry with slip grace | `PaymentServiceTest` |
+| Webhooks: unknown/manual providers 404, forged signature 400 and logged without payload, 413, event re-verified with the provider, three deliveries processed once, unknown reference ignored, outage 500 then processed on redelivery; refunds: limits and reasons, manual partial and full, provider refund pending with reserved amount, mismatching refund event audited, confirmation applied once, failed refund releases the amount | `WebhookRefundTest` |
+| Payment ACL map; en-GB/th-TH key parity and status keys present on the side that renders them | `AclTest`, `LanguageTest` |
+
+Last run: 191 tests, 784 assertions, all passing on PHP 8.5.13 and PHP 8.3.13 with MySQL 8.4.13. PHPStan
+level 6 reports no errors. Install test: 99 checks (upgrade from a real 1.2.0 build). Live test: 95 checks.
+
 ## Phase 3 coverage
 
 | Area | Tests |
@@ -20,8 +33,6 @@ minimal `jt_users`, `jt_categories` and `jt_viewlevels` stand-in. If MySQL can't
 | A placed order is pending and grants nothing; a verified payment activates exactly once; pending, unverified, wrong-order, wrong-amount and wrong-currency payments never activate; the price snapshot survives plan edits; re-submitting is idempotent and a different choice replaces the open order; limited coupons are reserved, released and applied; free trial once per plan and never with a coupon; zero-total orders activate without payment; checkout guards (suspended member, hidden plan, already subscribed); orders scoped to their owner; unpaid orders expire, release the coupon and keep orders with a slip under review | `CheckoutServiceTest` |
 | Early renewal stacks on the current period; the billing day survives short months; one-time plans renew by duration; grace → expiry and renewal from each state; cancel at period end keeps access until the end; upgrade proration and new period on payment; downgrade scheduled for the next renewal, withdrawable, with guards; auto-renew issues one order and gives up after repeated failures; auto-renew only where the plan allows it; admin suspend/resume/cancel with the stale-screen guard; a free trial converts through the renewal workflow; **every member action is refused on another member's subscription** | `SubscriptionLifecycleTest` |
 
-Last run: 143 tests, 483 assertions, all passing on PHP 8.5.13 and PHP 8.3.13 with MySQL 8.4.13. PHPStan
-level 6 reports no errors.
 
 ## Phase 2 coverage
 

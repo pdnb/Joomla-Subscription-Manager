@@ -9,6 +9,8 @@
 
 use Jsm\Component\Jsm\Administrator\Domain\SystemClock;
 use Jsm\Component\Jsm\Administrator\Extension\JsmComponent;
+use Jsm\Component\Jsm\Administrator\Payment\GatewayRegistry;
+use Jsm\Component\Jsm\Administrator\Payment\PluginGatewayLoader;
 use Jsm\Component\Jsm\Administrator\Service\ServiceFactory;
 use Jsm\Component\Jsm\Administrator\Service\Settings;
 use Joomla\CMS\Categories\CategoryFactoryInterface;
@@ -38,7 +40,9 @@ return new class () implements ServiceProviderInterface {
             static fn (Container $c) => new ServiceFactory(
                 $c->get(DatabaseInterface::class),
                 new SystemClock(),
-                static fn (): Settings => Settings::fromParams(ComponentHelper::getParams('com_jsm'))
+                static fn (): Settings => Settings::fromParams(ComponentHelper::getParams('com_jsm')),
+                static fn (): GatewayRegistry => PluginGatewayLoader::load(),
+                \defined('JPATH_ROOT') ? JPATH_ROOT : null
             )
         );
 

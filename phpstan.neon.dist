@@ -7,10 +7,15 @@ parameters:
         - src/com_jsm/admin/services
         - src/com_jsm/site/src
         - src/plg_system_jsm/src
+        - src/plg_jsmpayment_bank/src
+        - src/plg_jsmpayment_promptpay/src
+        - src/plg_jsmpayment_gateway/src
         - tests
     scanDirectories:
         - %env.JOOMLA6_PATH%/libraries/src
         - %env.JOOMLA6_PATH%/administrator/components/com_scheduler/src
         - %env.JOOMLA6_PATH%/libraries/vendor/joomla
+        - %env.JOOMLA6_PATH%/libraries/vendor/laminas
+        - %env.JOOMLA6_PATH%/libraries/vendor/psr
     excludePaths:
         - tests/bootstrap.php

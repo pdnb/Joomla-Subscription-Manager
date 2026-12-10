@@ -1,5 +1,51 @@
 # Changelog
 
+## [1.3.0] - 2026-12-10 (Phase 4: payments)
+
+### Added
+- **Payment architecture**: `PaymentGatewayInterface` (`getName`, `capabilities`, `configurationErrors`,
+  `createPayment`, `verifyPayment`, `handleWebhook`, `refund`) with value objects, a `GatewayRegistry` fed by
+  the new `jsmpayment` plugin group through the `onJsmPaymentGateways` event, and an `HttpClient` interface
+  (HTTPS-only Joomla implementation).
+- **Plugins** (installed and enabled by the package; methods start unpublished):
+  `plg_jsmpayment_bank` (bank transfer with instructions and slip upload), `plg_jsmpayment_promptpay`
+  (EMVCo PromptPay QR built on the server, THB, QR expiry, manual verification mode) and
+  `plg_jsmpayment_gateway` (provider-independent hosted checkout; Stripe Checkout adapter for create,
+  verify, signed webhooks and refunds, test and live modes).
+- **PaymentService**: start/resume/cancel, slip submission to private storage (real file-type checks,
+  random names, SHA-256, duplicate-slip warning), payment-officer approve (amount received must equal the
+  amount due) and reject (reason required), provider reconciliation that accepts *paid* only when the
+  provider reference, client reference, amount and currency all match, late-payment capture for refund,
+  expiry with a 24-hour slip grace. Approval and provider confirmation fulfil the order in the same
+  transaction.
+- **WebhookService**: public endpoint `task=webhook.receive&provider=…`; signature and timestamp checks
+  (in the gateway), replay protection and idempotency via `UNIQUE (provider, event_id)`, payment events
+  re-verified with the provider, refund events settled only for a pending refund of the same amount,
+  rejected deliveries logged without payload, 500 on provider outage so the provider retries.
+- **RefundService**: provider refunds (pending until confirmed, amount reserved, idempotency key) and
+  recorded manual refunds (external reference); partial and full; every step audited.
+- Admin: **Payments** (filters, detail with slip viewer, verify/reject, check with provider, refund,
+  transactions, webhook events and audit trail), **Payment Methods** (publish only when configured, titles,
+  ordering, webhook URL) and **Webhook Events**. Order detail links to its payments.
+- Site: payment method choice on the order page, **Payment** page (bank details, PromptPay QR, slip upload),
+  **Payment result** page (verifies with the provider) and **My Payments** (menu item type).
+- Schema 1.3.0: `payments.instructions`; `transactions.idempotency_key` (unique), `note`, `modified`; three
+  seeded payment methods. Install-script repair for reinstalls over retained 1.2.0 tables.
+- Billing maintenance closes expired payments first (reconciling provider payments).
+- [PAYMENT_INTEGRATION.md](PAYMENT_INTEGRATION.md) and [API_DOCUMENTATION.md](API_DOCUMENTATION.md).
+- Tests: PromptPay vectors and CRC, Stripe signature/adapter tests with a fake HTTP client, payment, webhook
+  and refund integration tests, language-key test (191 tests); install test gains 1.3.0 checks and webhook
+  HTTP checks (99); live test gains a full bank-transfer flow with permissions and IDOR checks (95).
+
+### Changed
+- Unpaid-order expiry keeps orders with any open payment (pending or under review).
+- *Run Maintenance* reports closed payments.
+
+### Security
+- Payment status changes only through an officer's approval or a provider answer verified server-side;
+  webhooks and return URLs never mark anything paid by themselves. Slips are served only to payment officers
+  with `nosniff`, a sandbox CSP and `no-store`, and each view is audited.
+
 ## [1.2.0] - 2026-12-10 (Phase 3: subscription lifecycle and checkout)
 
 ### Added

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="plugin" group="jsmpayment" method="upgrade">
+	<name>plg_jsmpayment_gateway</name>
+	<author>JSM Project</author>
+	<creationDate>2026-12</creationDate>
+	<copyright>(C) 2026 JSM Project</copyright>
+	<license>GNU General Public License version 2 or later</license>
+	<version>1.3.0</version>
+	<description>PLG_JSMPAYMENT_GATEWAY_XML_DESCRIPTION</description>
+	<namespace path="src">Jsm\Plugin\JsmPayment\Gateway</namespace>
+	<files>
+		<folder plugin="gateway">services</folder>
+		<folder>src</folder>
+		<folder>language</folder>
+	</files>
+	<languages folder="language">
+		<language tag="en-GB">en-GB/plg_jsmpayment_gateway.ini</language>
+		<language tag="en-GB">en-GB/plg_jsmpayment_gateway.sys.ini</language>
+		<language tag="th-TH">th-TH/plg_jsmpayment_gateway.ini</language>
+		<language tag="th-TH">th-TH/plg_jsmpayment_gateway.sys.ini</language>
+	</languages>
+	<config>
+		<fields name="params">
+			<fieldset name="basic">
+				<field name="provider" type="list" label="PLG_JSMPAYMENT_GATEWAY_FIELD_PROVIDER" default="stripe" validate="options">
+					<option value="stripe">PLG_JSMPAYMENT_GATEWAY_PROVIDER_STRIPE</option>
+				</field>
+				<field name="mode" type="radio" label="PLG_JSMPAYMENT_GATEWAY_FIELD_MODE" default="test" layout="joomla.form.field.radio.switcher" validate="options">
+					<option value="test">PLG_JSMPAYMENT_GATEWAY_MODE_TEST</option>
+					<option value="live">PLG_JSMPAYMENT_GATEWAY_MODE_LIVE</option>
+				</field>
+				<field name="secret_key" type="password" label="PLG_JSMPAYMENT_GATEWAY_FIELD_SECRET_KEY" description="PLG_JSMPAYMENT_GATEWAY_FIELD_SECRET_KEY_DESC" filter="raw" autocomplete="off" />
+				<field name="webhook_secret" type="password" label="PLG_JSMPAYMENT_GATEWAY_FIELD_WEBHOOK_SECRET" description="PLG_JSMPAYMENT_GATEWAY_FIELD_WEBHOOK_SECRET_DESC" filter="raw" autocomplete="off" />
+				<field name="currencies" type="text" label="PLG_JSMPAYMENT_GATEWAY_FIELD_CURRENCIES" description="PLG_JSMPAYMENT_GATEWAY_FIELD_CURRENCIES_DESC" default="THB" filter="string" />
+				<field name="payment_method_types" type="text" label="PLG_JSMPAYMENT_GATEWAY_FIELD_METHOD_TYPES" description="PLG_JSMPAYMENT_GATEWAY_FIELD_METHOD_TYPES_DESC" default="" filter="string" />
+				<field name="session_minutes" type="number" label="PLG_JSMPAYMENT_GATEWAY_FIELD_SESSION_MINUTES" description="PLG_JSMPAYMENT_GATEWAY_FIELD_SESSION_MINUTES_DESC" default="60" min="30" max="1440" filter="integer" />
+				<field name="api_version" type="text" label="PLG_JSMPAYMENT_GATEWAY_FIELD_API_VERSION" description="PLG_JSMPAYMENT_GATEWAY_FIELD_API_VERSION_DESC" default="" filter="string" />
+			</fieldset>
+		</fields>
+	</config>
+</extension>

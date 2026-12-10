@@ -35,18 +35,26 @@ final class BillingMaintenanceService
         private readonly OrderService $orders,
         private readonly SubscriptionService $subscriptions,
         private readonly CheckoutService $checkout,
-        private readonly Settings $settings
+        private readonly Settings $settings,
+        private readonly ?PaymentService $payments = null
     ) {
     }
 
-    /** @return array{orders_expired: int, grace: int, expired: int, cancelled: int, renewals_issued: int} */
+    /**
+     * Payments first: an open payment past its window is expired (or reconciled with its provider), which then
+     * lets its order expire.
+     *
+     * @return array{payments_expired: int, orders_expired: int, grace: int, expired: int, cancelled: int, renewals_issued: int}
+     */
     public function run(string $actorType = AuditLogService::ACTOR_SYSTEM, ?int $actorId = null): array
     {
+        $payments  = $this->payments?->expireDue() ?? 0;
         $expired   = $this->orders->expireDue();
         $lifecycle = $this->subscriptions->processLifecycle($this->settings->graceDays);
         $issued    = $this->issueDueRenewals();
 
         $result = [
+            'payments_expired' => $payments,
             'orders_expired'  => $expired,
             'grace'           => $lifecycle['grace'],
             'expired'         => $lifecycle['expired'],

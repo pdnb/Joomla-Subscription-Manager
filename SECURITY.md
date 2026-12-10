@@ -1,6 +1,6 @@
 # Security
 
-These controls exist as of 1.2.0 (Phases 1–3). Later phases add their own controls to this document.
+These controls exist as of 1.3.0 (Phases 1–4). Later phases add their own controls to this document.
 
 | Control | Implementation |
 |---|---|
@@ -29,6 +29,11 @@ These controls exist as of 1.2.0 (Phases 1–3). Later phases add their own cont
 | Optimistic locking | Every subscription update increments `version`. Admin lifecycle forms post the version they showed, and a stale screen is refused (`COM_JSM_ERROR_SUBSCRIPTION_STALE`). |
 | Order and subscription isolation (IDOR) | Site services take the user id from the session (`CurrentBuyer`) and look orders and subscriptions up by id *and* owner. Another member's id behaves as not found (404), never 403. Integration and live tests try every member action against another member's records. |
 | Billing permissions | Subscription suspend/resume/cancel, admin order cancel and maintenance need `jsm.subscription.manage`; coupons use the core create/edit/edit-state/delete actions. There is deliberately no admin task that marks an order paid. All member tasks are POST with a CSRF token. |
-| File storage | Slips go to a configurable private path outside the web root (implemented in Phase 4). |
+| File storage | Slips go to a configurable private path; a path inside the web root is refused, and deny-all `.htaccess`, `web.config` and `index.html` are written there. Files get random names; the type is checked from content (finfo, image decoding, PDF header), size is capped, and the SHA-256 is kept to flag reused slips. Slips are streamed only to *Approve Payments* users with `nosniff`, a sandbox CSP and `no-store`, and each view is audited. |
+| Payment verification | A payment becomes *succeeded* only by (a) a payment officer's approval, where the amount received must equal the amount due, or (b) `verifyPayment()` against the provider with provider reference, client reference, amount, currency and mode all matching. Mismatches are audited and change nothing. Return pages and webhooks only trigger (b). Officers cannot approve provider payments. |
+| Webhooks | The only login-free task. POST only, 256 KB cap. Signature (HMAC-SHA256, constant-time, any v1) and a 300-second timestamp tolerance are checked before anything is stored; rejected deliveries are logged without payload. `UNIQUE (provider, event_id)` makes redelivery a no-op. Signature headers are never stored. |
+| Provider secrets | API keys and webhook secrets are stored only in plugin parameters (password fields), sent only in request headers to the provider over HTTPS, never logged (provider responses are reduced to whitelisted fields and redacted). Key prefix must match the configured test/live mode. |
+| Refund integrity | Refunds are capped at amount − refunded − pending, carry an idempotency key, stay pending until the provider confirms the same amount, and are audited. |
+| Payment isolation (IDOR) | Member payment actions look payments up by id *and* session user; others' ids are 404. Integration and live tests try view, slip upload, cancel and resume on another member's payment. |
 
 To report a vulnerability, contact the maintainers privately; don't open a public issue.

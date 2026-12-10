@@ -48,6 +48,11 @@ class Router extends RouterView
         $this->registerView($orders);
         $this->registerView((new RouterViewConfiguration('order'))->setKey('id')->setParent($orders));
 
+        $payments = new RouterViewConfiguration('payments');
+        $this->registerView($payments);
+        $this->registerView((new RouterViewConfiguration('payment'))->setKey('id')->setParent($payments));
+        $this->registerView(new RouterViewConfiguration('paymentresult'));
+
         $plans = new RouterViewConfiguration('plans');
         $this->registerView($plans);
         $this->registerView((new RouterViewConfiguration('plan'))->setKey('id')->setParent($plans));
@@ -113,6 +118,27 @@ class Router extends RouterView
     public function getOrderId($segment, $query): int|false
     {
         return ctype_digit((string) $segment) && (int) $segment > 0 ? (int) $segment : false;
+    }
+
+    /**
+     * Payment URLs carry only the numeric id.
+     *
+     * @param string|int          $id
+     * @param array<string,mixed> $query
+     * @return array<int,string>
+     */
+    public function getPaymentSegment($id, $query): array
+    {
+        return $this->getOrderSegment($id, $query);
+    }
+
+    /**
+     * @param string              $segment
+     * @param array<string,mixed> $query
+     */
+    public function getPaymentId($segment, $query): int|false
+    {
+        return $this->getOrderId($segment, $query);
     }
 
     private function lookupAlias(int $planId): string

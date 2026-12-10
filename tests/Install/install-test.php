@@ -102,7 +102,7 @@ function httpStatus(string $url): array
 {
     $ctx = stream_context_create(['http' => ['method' => 'GET', 'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 20]]);
     @file_get_contents($url, false, $ctx);
-    $headers = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : $http_response_header;
+    $headers = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : get_defined_vars()['http_response_header'];
     $status  = isset($headers[0]) && preg_match('/\s(\d{3})\s?/', $headers[0], $m) ? (int) $m[1] : 0;
     $loc     = '';
     $cache   = '';
@@ -120,6 +120,21 @@ function httpStatus(string $url): array
 }
 
 /**
+ * One POST, no redirects followed.
+ *
+ * @param list<string> $headers
+ * @return array{status: int, body: string}
+ */
+function httpPost(string $url, string $body, array $headers = []): array
+{
+    $ctx  = stream_context_create(['http' => ['method' => 'POST', 'header' => implode("\r\n", array_merge(['Content-Type: application/json'], $headers)), 'content' => $body, 'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 20]]);
+    $resp = (string) @file_get_contents($url, false, $ctx);
+    $head = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : get_defined_vars()['http_response_header'];
+
+    return ['status' => isset($head[0]) && preg_match('/\s(\d{3})\s?/', $head[0], $m) ? (int) $m[1] : 0, 'body' => $resp];
+}
+
+/**
  * GET with redirects followed (max 5). Returns final status, body, URL and the hop list.
  *
  * @return array{status:int, body:string, url:string, hops:list<string>}
@@ -131,7 +146,7 @@ function httpGet(string $base, string $url): array
     for ($i = 0; $i < 5; $i++) {
         $ctx  = stream_context_create(['http' => ['method' => 'GET', 'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 20]]);
         $body = (string) @file_get_contents($url, false, $ctx);
-        $headers = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : $http_response_header;
+        $headers = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : get_defined_vars()['http_response_header'];
         $status  = isset($headers[0]) && preg_match('/\s(\d{3})\s?/', $headers[0], $m) ? (int) $m[1] : 0;
         $hops[]  = $status . ' ' . $url;
         $loc     = '';
@@ -217,11 +232,14 @@ check($jsmTables() === 18, '18 #__jsm_* tables', (string) $jsmTables());
 check((int) $one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%' AND (ENGINE <> 'InnoDB' OR TABLE_COLLATION NOT LIKE 'utf8mb4%')") === 0, 'all tables InnoDB + utf8mb4');
 check((int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%'") === 21, '21 foreign keys');
 check($schema() === $version, 'schema version recorded', (string) $schema());
-check($menus() === 9, '9 admin menu entries', (string) $menus());
+check($menus() === 12, '12 admin menu entries', (string) $menus());
 check((int) $one("SELECT COUNT(*) FROM {$p}assets WHERE name = 'com_jsm'") === 1, 'ACL asset created');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plg_system_jsm installed and enabled');
 check($hasIndex('jsm_plans', 'idx_catalog'), 'plan catalogue index present');
 check($hasColumn('jsm_subscriptions', 'pending_plan_id') && $hasFk('fk_jsm_subscriptions_pending_plan'), 'scheduled plan change column and foreign key present (1.2.0)');
+check($hasColumn('jsm_payments', 'instructions') && $hasColumn('jsm_transactions', 'idempotency_key') && $hasIndex('jsm_transactions', 'idx_idempotency') && $hasColumn('jsm_transactions', 'note') && $hasColumn('jsm_transactions', 'modified'), 'payment columns and refund idempotency index present (1.3.0)');
+check($one("SELECT GROUP_CONCAT(CONCAT(plugin, ':', state) ORDER BY ordering, id) FROM {$p}jsm_payment_methods WHERE plugin IN ('bank', 'promptpay', 'gateway')") === 'bank:0,promptpay:0,gateway:0', 'three payment methods seeded unpublished', (string) $one("SELECT GROUP_CONCAT(CONCAT(plugin, ':', state)) FROM {$p}jsm_payment_methods"));
+check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND element IN ('bank', 'promptpay', 'gateway') AND enabled = 1") === 3, 'three jsmpayment plugins installed and enabled');
 
 foreach ([
     'administrator/components/com_jsm/services/provider.php',
@@ -251,12 +269,36 @@ foreach ([
     'components/com_jsm/language/th-TH/com_jsm.ini',
     'media/com_jsm/joomla.asset.json',
     'media/com_jsm/css/site.css',
+    'media/com_jsm/js/qr.js',
+    'components/com_jsm/src/Controller/WebhookController.php',
+    'components/com_jsm/tmpl/payment/default.php',
+    'components/com_jsm/tmpl/payments/default.xml',
+    'components/com_jsm/tmpl/paymentresult/default.php',
+    'administrator/components/com_jsm/src/Service/PaymentService.php',
+    'administrator/components/com_jsm/tmpl/payment/default.php',
+    'plugins/jsmpayment/bank/services/provider.php',
+    'plugins/jsmpayment/promptpay/src/Gateway/PromptPayPayload.php',
+    'plugins/jsmpayment/gateway/src/Gateway/StripeCheckoutGateway.php',
+    'plugins/jsmpayment/gateway/language/th-TH/plg_jsmpayment_gateway.ini',
 ] as $file) {
     check(is_file($site . '/' . $file), 'file deployed: ' . $file);
 }
 
 $assets = json_decode((string) file_get_contents($site . '/media/com_jsm/joomla.asset.json'), true);
-check(array_column($assets['assets'] ?? [], 'name') === ['com_jsm.admin', 'com_jsm.site'], 'Web Asset Manager registry lists com_jsm.admin and com_jsm.site');
+check(array_column($assets['assets'] ?? [], 'name') === ['com_jsm.admin', 'com_jsm.site', 'com_jsm.qr'], 'Web Asset Manager registry lists com_jsm.admin, com_jsm.site and com_jsm.qr');
+
+step('HTTP: payment pages and webhook endpoint');
+$pay = httpGet($url, $url . '/index.php?option=com_jsm&view=payments');
+check(str_contains($pay['url'], 'com_users') || str_contains($pay['url'], 'login'), 'payment history sends guests to login', implode(' -> ', $pay['hops']));
+$hook = $url . '/index.php?option=com_jsm&task=webhook.receive&provider=';
+$r    = httpPost($hook . 'gateway', '{"id":"evt_forged","type":"checkout.session.completed"}', ['Stripe-Signature: t=1,v1=00']);
+check($r['status'] === 400 && str_contains($r['body'], 'rejected'), 'webhook reachable without login; unsigned event rejected with 400', $r['status'] . ' ' . substr($r['body'], 0, 120));
+check((int) $one("SELECT COUNT(*) FROM {$p}jsm_webhook_events WHERE provider = 'gateway' AND status = 'rejected' AND signature_valid = 0 AND payload IS NULL") >= 1, 'rejected webhook logged without its payload');
+$r = httpPost($hook . 'bank', '{}');
+check($r['status'] === 404, 'manual methods expose no webhook', (string) $r['status']);
+[$status] = httpStatus($hook . 'gateway');
+check($status === 405, 'webhook refuses GET', (string) $status);
+$db->query("DELETE FROM {$p}jsm_webhook_events WHERE event_id LIKE 'rejected:%'");
 
 // ---------------------------------------------------------------------------
 step('HTTP: guest access to member portal');
@@ -347,7 +389,7 @@ check($code === 0, 'upgrade installer reports success', $code === 0 ? '' : $out)
 check($schema() === $probeVersion, 'schema advanced to ' . $probeVersion, (string) $schema());
 check((int) $one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}jsm_audit_logs' AND INDEX_NAME = 'idx_install_probe'") > 0, 'update SQL applied');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'existing data kept across upgrade');
-check($menus() === 9, 'menu entries not duplicated', (string) $menus());
+check($menus() === 12, 'menu entries not duplicated', (string) $menus());
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 0, 'upgrade keeps an administrator-disabled plugin disabled');
 
 // ---------------------------------------------------------------------------
@@ -360,6 +402,8 @@ check($code === 0 && !$extId('pkg_jsm') && !$extId('com_jsm'), 'package uninstal
 check(str_contains($out, 'were kept'), 'retention warning shown');
 check($menus() === 0, 'admin menu entries removed');
 check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'"), 'plg_system_jsm removed with the package');
+check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment'") === 0 && !is_dir($site . '/plugins/jsmpayment/gateway'), 'jsmpayment plugins removed with the package');
+check((int) $one("SELECT COUNT(*) FROM {$p}jsm_payment_methods WHERE plugin IN ('bank', 'promptpay', 'gateway')") === 3, 'payment method rows retained');
 check(!is_dir($site . '/administrator/components/com_jsm') && !is_dir($site . '/components/com_jsm') && !is_dir($site . '/media/com_jsm'), 'component and media files removed');
 check($jsmTables() === 18, 'all 18 tables retained');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'data retained');
@@ -371,11 +415,16 @@ $db->query("ALTER TABLE {$p}jsm_audit_logs DROP INDEX idx_install_probe");
 $db->query("ALTER TABLE {$p}jsm_plans DROP INDEX idx_catalog");
 // ... and from 1.1.0 (before scheduled plan changes).
 $db->query("ALTER TABLE {$p}jsm_subscriptions DROP FOREIGN KEY fk_jsm_subscriptions_pending_plan, DROP INDEX idx_pending_plan, DROP COLUMN pending_plan_id");
+// ... and from 1.2.0 (before payment instructions and refund idempotency).
+$db->query("ALTER TABLE {$p}jsm_transactions DROP INDEX idx_idempotency, DROP COLUMN idempotency_key, DROP COLUMN note, DROP COLUMN modified");
+$db->query("ALTER TABLE {$p}jsm_payments DROP COLUMN instructions");
 [$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($zip));
 check($code === 0, 'reinstall succeeds', $code === 0 ? '' : $out);
 check($schema() === $version, 'schema version ' . $version, (string) $schema());
 check($hasIndex('jsm_plans', 'idx_catalog'), 'postflight repaired the index missing from retained older tables');
 check($hasColumn('jsm_subscriptions', 'pending_plan_id') && $hasFk('fk_jsm_subscriptions_pending_plan'), 'postflight repaired the 1.2.0 column and foreign key on retained 1.1.0 tables');
+check($hasColumn('jsm_payments', 'instructions') && $hasColumn('jsm_transactions', 'idempotency_key') && $hasIndex('jsm_transactions', 'idx_idempotency') && $hasColumn('jsm_transactions', 'note') && $hasColumn('jsm_transactions', 'modified'), 'postflight repaired the 1.3.0 payment columns on retained 1.2.0 tables');
+check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND enabled = 1") === 3, 'payment plugins enabled again after reinstall');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plugin enabled again after reinstall');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'retained data visible after reinstall');
 $db->query("DELETE FROM {$p}jsm_audit_logs WHERE action = '{$marker}'");

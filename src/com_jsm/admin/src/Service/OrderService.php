@@ -218,7 +218,8 @@ final class OrderService
     }
 
     /**
-     * Expires pending orders past expires_at that have no payment in flight. Each order is closed in its own
+     * Expires pending orders past expires_at that have no payment in flight (pending or awaiting verification;
+     * PaymentService::expireDue() closes stale payments first). Each order is closed in its own
      * transaction, so one failure does not block the rest. Returns the number expired.
      */
     public function expireDue(int $limit = 500): int
@@ -233,7 +234,7 @@ final class OrderService
                     $this->db->quoteName('o.expires_at') . ' <= :now',
                     'NOT EXISTS (SELECT 1 FROM ' . $this->db->quoteName('#__jsm_payments', 'p') . ' WHERE '
                         . $this->db->quoteName('p.order_id') . ' = ' . $this->db->quoteName('o.id') . ' AND '
-                        . $this->db->quoteName('p.status') . ' = ' . $this->db->quote(PaymentStatus::PendingVerification->value) . ')',
+                        . $this->db->quoteName('p.status') . ' IN (' . implode(',', array_map([$this->db, 'quote'], PaymentStatus::awaitingValues())) . '))',
                 ])
                 ->bind(':now', $now)
                 ->order($this->db->quoteName('o.id'))

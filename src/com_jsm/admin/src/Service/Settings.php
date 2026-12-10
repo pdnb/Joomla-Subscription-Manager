@@ -23,7 +23,9 @@ final class Settings
         public readonly int $orderExpiryHours = 72,
         public readonly string $orderPrefix = 'JSM',
         public readonly int $renewalLeadDays = 7,
-        public readonly int $maxRenewalAttempts = 3
+        public readonly int $maxRenewalAttempts = 3,
+        public readonly string $privateStoragePath = '',
+        public readonly int $slipMaxKb = 5120
     ) {
     }
 
@@ -38,6 +40,11 @@ final class Settings
         $get      = static fn (string $key, int|string $default): string => (string) ($params[$key] ?? $default);
         $currency = strtoupper($get('default_currency', 'THB'));
         $prefix   = strtoupper($get('order_number_prefix', 'JSM'));
+        $storage  = trim($get('private_storage_path', ''));
+
+        if ($storage === '' && \defined('JPATH_ROOT')) {
+            $storage = \dirname(JPATH_ROOT) . '/jsm_private';
+        }
 
         return new self(
             preg_match('/^[A-Z]{3}$/', $currency) ? $currency : 'THB',
@@ -45,7 +52,9 @@ final class Settings
             self::clamp((int) $get('order_expiry_hours', 72), 1, 720),
             preg_match('/^[A-Z0-9]{1,8}$/', $prefix) ? $prefix : 'JSM',
             self::clamp((int) $get('renewal_lead_days', 7), 0, 60),
-            self::clamp((int) $get('max_renewal_attempts', 3), 1, 10)
+            self::clamp((int) $get('max_renewal_attempts', 3), 1, 10),
+            $storage,
+            self::clamp((int) $get('slip_max_size_kb', 5120), 100, 20480)
         );
     }
 

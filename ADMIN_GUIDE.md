@@ -129,9 +129,38 @@ The order page shows the **item as sold**: title, terms and price copied from th
 placed. Editing the plan later never changes it. It also shows the discount and coupon, the payment window,
 the payments made against the order, the IP address it was placed from and a link to its subscription.
 
-Orders are marked paid **only by a verified payment** (Phase 4 adds the payment methods). There is no
-mark-as-paid button. With *Manage Subscriptions* you can cancel an unpaid order (with an optional reason) unless a
+Orders are marked paid **only by a verified payment** (see *Payments*). There is no mark-as-paid button. With *Manage Subscriptions* you can cancel an unpaid order (with an optional reason) unless a
 payment for it is awaiting verification; this also releases its coupon use.
+
+## Payments
+
+**Payment Methods** lists the bank transfer, PromptPay and payment gateway methods. Configure each plugin
+first (**System → Plugins**, type *jsmpayment*; the *Configure plugin* link goes there), then **Publish** the
+method. A method whose plugin is disabled or missing settings can't be published, and the page tells you
+what is missing. You can rename a method, add a description shown to payers and change the order. The
+payment gateway's **webhook URL** is shown here for your provider dashboard. See
+[PAYMENT_INTEGRATION.md](PAYMENT_INTEGRATION.md) for the provider setup.
+
+**Payments** lists every payment (number, order, member, method, amount, refunded, status, provider
+reference, date). Filter by status and method, or search by payment number, provider reference, order
+number, name or e-mail. Payments **awaiting verification** are the payment officer's work queue.
+
+The payment page shows the amount, method, what the payer was shown (bank details or QR), the slip, the
+verification, the transactions (charges and refunds), the provider's webhook events and the audit trail.
+
+**Verifying a manual payment** (*Approve Payments*): open the slip, check your bank statement for the exact
+amount with the payment reference, then enter the **amount received** and approve. If the amount differs,
+approval is refused: reject the payment with a reason the payer will see, or contact them. A warning appears
+when the same slip file was uploaded for another payment. Approval activates the member's subscription at
+once. Provider (gateway) payments can't be approved by hand; **Check status with provider** asks the
+provider again.
+
+**Refunds** (*Record Refunds*): for gateway payments JSM asks the provider and the refund stays *pending*
+until confirmed; for bank and PromptPay payments you record a refund you have already transferred, with its
+reference. A refund doesn't end the subscription; cancel it separately if access should end.
+
+**Webhook Events** shows every notification received from providers, with its status (processed, ignored,
+rejected, failed) and number of deliveries. *Rejected* means the signature or timestamp check failed.
 
 ## Coupons
 
@@ -160,6 +189,8 @@ Set them in **Options → Permissions** (or on a category). The relevant ones in
 | Manage Subscriptions (`jsm.subscription.manage`) | Suspend, resume and cancel subscriptions; cancel unpaid orders; run maintenance |
 | Manage Members (`jsm.member.manage`) | Add and edit members, suspend, reactivate |
 | Export Data (`jsm.export`) | Member CSV export |
+| Approve Payments (`jsm.payment.approve`) | View slips, approve or reject manual payments, check provider status |
+| Record Refunds (`jsm.payment.refund`) | Refund payments |
 
-The *Manage Members*, *Manage Subscriptions* and *Export Data* permissions are not granted to any group by default except Super
-Users. Grant them explicitly.
+The *Manage Members*, *Manage Subscriptions*, *Export Data*, *Approve Payments* and *Record Refunds* permissions are not
+granted to any group by default except Super Users. Grant them explicitly.

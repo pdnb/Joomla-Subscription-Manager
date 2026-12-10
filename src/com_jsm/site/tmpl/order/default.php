@@ -43,6 +43,47 @@ $date = static fn (?string $v): string => $v ? HTMLHelper::_('date', $v, Text::_
         </tbody>
     </table>
 
+    <?php if ($this->openPayment !== null) : ?>
+        <div class="alert alert-warning" role="status">
+            <?php echo Text::_($this->openPayment->status === 'pending_verification' ? 'COM_JSM_PAYMENT_UNDER_REVIEW' : 'COM_JSM_PAYMENT_OPEN'); ?>
+            <a class="alert-link" href="<?php echo Route::_('index.php?option=com_jsm&view=payment&id=' . (int) $this->openPayment->id); ?>"><?php echo Text::_('COM_JSM_PAYMENT_CONTINUE'); ?></a>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($this->methods !== []) : ?>
+        <form action="<?php echo Route::_('index.php?option=com_jsm'); ?>" method="post" class="card mb-3">
+            <fieldset class="card-body">
+                <legend class="h5"><?php echo Text::_('COM_JSM_PAYMENT_CHOOSE_METHOD'); ?></legend>
+                <?php foreach ($this->methods as $n => $method) : ?>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="radio" name="method" id="method-<?php echo (int) $method->id; ?>" value="<?php echo $this->escape((string) $method->plugin); ?>" <?php echo $n === 0 ? 'checked' : ''; ?> required>
+                        <label class="form-check-label" for="method-<?php echo (int) $method->id; ?>">
+                            <strong><?php echo $this->escape((string) $method->title); ?></strong>
+                            <?php if (trim((string) $method->description) !== '') : ?><span class="d-block small text-muted"><?php echo $this->escape((string) $method->description); ?></span><?php endif; ?>
+                        </label>
+                    </div>
+                <?php endforeach; ?>
+                <button type="submit" class="btn btn-primary"><?php echo Text::sprintf('COM_JSM_PAYMENT_PAY_AMOUNT', $m((string) $o->total)); ?></button>
+                <input type="hidden" name="task" value="payment.start">
+                <input type="hidden" name="order_id" value="<?php echo (int) $o->id; ?>">
+                <?php echo HTMLHelper::_('form.token'); ?>
+            </fieldset>
+        </form>
+    <?php elseif ($o->status === 'pending' && $this->openPayment === null && (float) $o->total > 0) : ?>
+        <div class="alert alert-secondary"><?php echo Text::_('COM_JSM_PAYMENT_NO_METHODS'); ?></div>
+    <?php endif; ?>
+
+    <?php if ($this->payments !== []) : ?>
+        <h2 class="h5"><?php echo Text::_('COM_JSM_MEMBER_PAYMENTS'); ?></h2>
+        <ul class="list-unstyled">
+            <?php foreach ($this->payments as $p) : ?>
+                <li><a href="<?php echo Route::_('index.php?option=com_jsm&view=payment&id=' . (int) $p->id); ?>"><?php echo $this->escape((string) $p->payment_number); ?></a>
+                    <?php echo JsmHtml::statusBadge((string) $p->status, Text::_('COM_JSM_PAYMENT_STATUS_' . strtoupper((string) $p->status))); ?>
+                    <span class="text-muted small"><?php echo $date($p->paid_at ?: $p->created); ?></span></li>
+            <?php endforeach; ?>
+        </ul>
+    <?php endif; ?>
+
     <?php if ($this->canCancel) : ?>
         <form action="<?php echo Route::_('index.php?option=com_jsm'); ?>" method="post" class="d-inline">
             <button type="submit" class="btn btn-outline-danger"><?php echo Text::_('COM_JSM_ACTION_CANCEL_ORDER'); ?></button>

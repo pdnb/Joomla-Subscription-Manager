@@ -26,6 +26,22 @@ choose to renew automatically.
 
 **My Orders** lists your orders and their status; open one to see what you ordered and what you paid.
 
+## Paying
+
+Open your order and choose how to pay:
+
+* **Bank transfer**: transfer the exact amount shown to the account shown, with the **payment reference** in
+  the transfer note. Then upload a photo or PDF of your slip on the payment page.
+* **PromptPay**: scan the QR code with your banking app before it expires (the amount is already filled in),
+  then upload your slip.
+* **Online payment**: you are taken to the payment provider's secure page and brought back afterwards. Your
+  card details are entered on the provider's page and never reach this site.
+
+Slips are stored privately and seen only by our payment staff. Your membership starts when the payment is
+confirmed: after staff approve your slip, or as soon as the provider confirms an online payment. If a slip is
+not accepted you'll see the reason and can pay again. You can switch to another method before you upload a
+slip. **My Payments** lists all your payments, including refunds.
+
 ## Your account
 
 You sign in with your normal site account. JSM has no separate login. Your name, email address and password

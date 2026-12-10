@@ -27,6 +27,14 @@ final class Acl
         'subscription.cancel'      => 'jsm.subscription.manage',
         'subscriptions.maintenance' => 'jsm.subscription.manage',
         'order.cancel'             => 'jsm.subscription.manage',
+        'payment.approve'          => 'jsm.payment.approve',
+        'payment.reject'           => 'jsm.payment.approve',
+        'payment.reconcile'        => 'jsm.payment.approve',
+        'payment.slip'             => 'jsm.payment.approve',
+        'payment.refund'           => 'jsm.payment.refund',
+        'paymentmethod.save'       => 'core.edit',
+        'paymentmethod.publish'    => 'core.edit.state',
+        'paymentmethod.unpublish'  => 'core.edit.state',
     ];
 
     public static function actionFor(string $task): ?string

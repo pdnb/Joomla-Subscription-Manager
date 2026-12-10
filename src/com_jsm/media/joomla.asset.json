@@ -14,6 +14,13 @@
             "name": "com_jsm.site",
             "type": "style",
             "uri": "com_jsm/site.css"
+        },
+        {
+            "name": "com_jsm.qr",
+            "type": "script",
+            "uri": "com_jsm/qr.js",
+            "dependencies": ["qrcode"],
+            "attributes": {"defer": true}
         }
     ]
 }

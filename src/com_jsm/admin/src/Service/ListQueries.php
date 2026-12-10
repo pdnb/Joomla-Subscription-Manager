@@ -25,6 +25,8 @@ final class ListQueries
     public const SUBSCRIPTION_ORDERING = ['s.id', 'u.name', 'p.title', 's.status', 's.end_date', 's.created'];
     public const ORDER_ORDERING = ['o.id', 'o.order_number', 'u.name', 'o.status', 'o.total', 'o.created', 'o.paid_at'];
     public const COUPON_ORDERING = ['c.id', 'c.code', 'c.state', 'c.usage_count', 'c.ends_at'];
+    public const PAYMENT_ORDERING = ['p.id', 'p.payment_number', 'u.name', 'p.status', 'p.amount', 'p.created', 'p.paid_at'];
+    public const WEBHOOK_ORDERING = ['w.id', 'w.provider', 'w.status', 'w.received_at'];
 
     /**
      * @param array{search?: string, state?: string|int|null, plan_type?: string, category_id?: int|string, ordering?: string, direction?: string} $f
@@ -241,6 +243,90 @@ final class ListQueries
         }
 
         return $q->order(self::orderClause($db, $f, self::ORDER_ORDERING, 'o.id'));
+    }
+
+    /**
+     * @param array{search?: string, status?: string, provider?: string, ordering?: string, direction?: string} $f
+     */
+    public static function payments(DatabaseInterface $db, array $f): QueryInterface
+    {
+        $q = $db->createQuery()
+            ->select($db->quoteName([
+                'p.id', 'p.payment_number', 'p.order_id', 'p.user_id', 'p.provider', 'p.provider_reference', 'p.amount',
+                'p.refunded_amount', 'p.currency', 'p.status', 'p.slip_path', 'p.paid_at', 'p.expires_at', 'p.created',
+            ]))
+            ->select($db->quoteName(['u.name', 'u.email', 'o.order_number', 'm.title'], ['name', 'email', 'order_number', 'method_title']))
+            ->from($db->quoteName('#__jsm_payments', 'p'))
+            ->join('LEFT', $db->quoteName('#__users', 'u'), $db->quoteName('u.id') . ' = ' . $db->quoteName('p.user_id'))
+            ->join('LEFT', $db->quoteName('#__jsm_orders', 'o'), $db->quoteName('o.id') . ' = ' . $db->quoteName('p.order_id'))
+            ->join('LEFT', $db->quoteName('#__jsm_payment_methods', 'm'), $db->quoteName('m.id') . ' = ' . $db->quoteName('p.payment_method_id'));
+
+        if (!empty($f['status'])) {
+            $status = (string) $f['status'];
+            $q->where($db->quoteName('p.status') . ' = :status')->bind(':status', $status);
+        }
+
+        if (!empty($f['provider'])) {
+            $provider = (string) $f['provider'];
+            $q->where($db->quoteName('p.provider') . ' = :provider')->bind(':provider', $provider);
+        }
+
+        $search = trim((string) ($f['search'] ?? ''));
+
+        if ($search !== '') {
+            if (stripos($search, 'id:') === 0) {
+                $id = (int) substr($search, 3);
+                $q->where($db->quoteName('p.id') . ' = :sid')->bind(':sid', $id, ParameterType::INTEGER);
+            } else {
+                $like = '%' . str_replace(' ', '%', $search) . '%';
+                $q->where('(' . implode(' OR ', [
+                    $db->quoteName('p.payment_number') . ' LIKE :s1',
+                    $db->quoteName('p.provider_reference') . ' LIKE :s2',
+                    $db->quoteName('o.order_number') . ' LIKE :s3',
+                    $db->quoteName('u.name') . ' LIKE :s4',
+                    $db->quoteName('u.email') . ' LIKE :s5',
+                ]) . ')')->bind(':s1', $like)->bind(':s2', $like)->bind(':s3', $like)->bind(':s4', $like)->bind(':s5', $like);
+            }
+        }
+
+        return $q->order(self::orderClause($db, $f, self::PAYMENT_ORDERING, 'p.id'));
+    }
+
+    /**
+     * Provider notifications, without payloads (those stay in the database for investigation).
+     *
+     * @param array{search?: string, status?: string, provider?: string, ordering?: string, direction?: string} $f
+     */
+    public static function webhookEvents(DatabaseInterface $db, array $f): QueryInterface
+    {
+        $q = $db->createQuery()
+            ->select($db->quoteName([
+                'w.id', 'w.provider', 'w.event_id', 'w.event_type', 'w.signature_valid', 'w.status', 'w.error',
+                'w.payment_id', 'w.attempts', 'w.received_at', 'w.processed_at',
+            ]))
+            ->select($db->quoteName('p.payment_number'))
+            ->from($db->quoteName('#__jsm_webhook_events', 'w'))
+            ->join('LEFT', $db->quoteName('#__jsm_payments', 'p'), $db->quoteName('p.id') . ' = ' . $db->quoteName('w.payment_id'));
+
+        if (!empty($f['status'])) {
+            $status = (string) $f['status'];
+            $q->where($db->quoteName('w.status') . ' = :status')->bind(':status', $status);
+        }
+
+        if (!empty($f['provider'])) {
+            $provider = (string) $f['provider'];
+            $q->where($db->quoteName('w.provider') . ' = :provider')->bind(':provider', $provider);
+        }
+
+        $search = trim((string) ($f['search'] ?? ''));
+
+        if ($search !== '') {
+            $like = '%' . $search . '%';
+            $q->where('(' . $db->quoteName('w.event_id') . ' LIKE :s1 OR ' . $db->quoteName('w.event_type') . ' LIKE :s2)')
+                ->bind(':s1', $like)->bind(':s2', $like);
+        }
+
+        return $q->order(self::orderClause($db, $f, self::WEBHOOK_ORDERING, 'w.id'));
     }
 
     /**

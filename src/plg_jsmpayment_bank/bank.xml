@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="plugin" group="jsmpayment" method="upgrade">
+	<name>plg_jsmpayment_bank</name>
+	<author>JSM Project</author>
+	<creationDate>2026-12</creationDate>
+	<copyright>(C) 2026 JSM Project</copyright>
+	<license>GNU General Public License version 2 or later</license>
+	<version>1.3.0</version>
+	<description>PLG_JSMPAYMENT_BANK_XML_DESCRIPTION</description>
+	<namespace path="src">Jsm\Plugin\JsmPayment\Bank</namespace>
+	<files>
+		<folder plugin="bank">services</folder>
+		<folder>src</folder>
+		<folder>language</folder>
+	</files>
+	<languages folder="language">
+		<language tag="en-GB">en-GB/plg_jsmpayment_bank.ini</language>
+		<language tag="en-GB">en-GB/plg_jsmpayment_bank.sys.ini</language>
+		<language tag="th-TH">th-TH/plg_jsmpayment_bank.ini</language>
+		<language tag="th-TH">th-TH/plg_jsmpayment_bank.sys.ini</language>
+	</languages>
+	<config>
+		<fields name="params">
+			<fieldset name="basic">
+				<field name="bank_name" type="text" label="PLG_JSMPAYMENT_BANK_FIELD_BANK_NAME" required="true" filter="string" maxlength="100" />
+				<field name="branch" type="text" label="PLG_JSMPAYMENT_BANK_FIELD_BRANCH" filter="string" maxlength="100" />
+				<field name="account_name" type="text" label="PLG_JSMPAYMENT_BANK_FIELD_ACCOUNT_NAME" required="true" filter="string" maxlength="150" />
+				<field name="account_number" type="text" label="PLG_JSMPAYMENT_BANK_FIELD_ACCOUNT_NUMBER" required="true" filter="string" maxlength="50" />
+				<field name="instructions" type="textarea" label="PLG_JSMPAYMENT_BANK_FIELD_INSTRUCTIONS" filter="string" rows="4" />
+				<field name="transfer_hours" type="number" label="PLG_JSMPAYMENT_BANK_FIELD_TRANSFER_HOURS" description="PLG_JSMPAYMENT_BANK_FIELD_TRANSFER_HOURS_DESC" default="48" min="1" max="720" filter="integer" />
+				<field name="currencies" type="text" label="PLG_JSMPAYMENT_BANK_FIELD_CURRENCIES" description="PLG_JSMPAYMENT_BANK_FIELD_CURRENCIES_DESC" default="" filter="string" />
+			</fieldset>
+		</fields>
+	</config>
+</extension>

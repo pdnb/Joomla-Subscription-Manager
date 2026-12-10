@@ -34,7 +34,7 @@ final class DashboardStatsServiceTest extends DatabaseTestCase
         }
 
         $plan   = self::insert('#__jsm_plans', ['title' => 'Gold', 'alias' => 'gold', 'plan_type' => 'monthly', 'price' => '300.00', 'currency' => 'THB', 'interval_unit' => 'month', 'state' => 1, 'created' => $ts, 'modified' => $ts]);
-        $method = self::insert('#__jsm_payment_methods', ['plugin' => 'bank', 'title' => 'Bank', 'state' => 1, 'created' => $ts, 'modified' => $ts]);
+        $method = (int) self::$db->setQuery("SELECT id FROM jt_jsm_payment_methods WHERE plugin = 'bank'")->loadResult();
 
         $sub = static fn (int $u, string $status, ?string $start, ?string $end) => self::insert('#__jsm_subscriptions', [
             'user_id' => $u, 'member_id' => $m[$u], 'plan_id' => $plan, 'status' => $status,

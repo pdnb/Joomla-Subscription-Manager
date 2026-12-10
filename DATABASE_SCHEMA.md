@@ -1,4 +1,4 @@
-# Database Schema (v1.2.0)
+# Database Schema (v1.3.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -25,6 +25,18 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 | 17 | `#__jsm_webhook_events` | Raw provider events for replay protection and audit | UNIQUE (provider, event_id) |
 | 18 | `#__jsm_audit_logs` | Append-only audit trail (secrets redacted) | Indexed by entity, action and created |
 
+### 1.3.0 additions
+
+* `#__jsm_payments.instructions` (text): JSON with the instruction type (`redirect`, `instructions`, `qr`)
+  and the display data shown to the payer (bank details, QR payload). No secrets.
+* `#__jsm_transactions.idempotency_key` (varchar 64, UNIQUE `idx_idempotency`): key sent to the provider
+  for a refund. `note` (varchar 500): reason, officer note or provider failure reason. `modified`
+  (datetime).
+* Seeded `#__jsm_payment_methods` rows `bank`, `promptpay` and `gateway` (unpublished).
+* Transaction `status` values: `succeeded`, `pending`, `failed`, `unapplied` (money received for a closed
+  payment, to be refunded). Webhook event `status`: `received`, `processed`, `ignored`, `rejected`,
+  `failed`.
+
 ## Revenue definition
 
 Recognised revenue = `SUM(amount - refunded_amount)` over `#__jsm_payments` whose status is `succeeded` or
@@ -37,6 +49,7 @@ Recognised revenue = `SUM(amount - refunded_amount)` over `#__jsm_payments` whos
 | 1.0.0 | `1.0.0.sql` | Baseline (no-op) |
 | 1.1.0 | `1.1.0.sql` | `ALTER TABLE #__jsm_plans ADD INDEX idx_catalog (state, access, language, ordering)` for the public plan listing |
 | 1.2.0 | `1.2.0.sql` | `#__jsm_subscriptions.pending_plan_id` with `idx_pending_plan` and FK `fk_jsm_subscriptions_pending_plan` → plans (RESTRICT); 21 foreign keys in total |
+| 1.3.0 | `1.3.0.sql` | `#__jsm_payments.instructions`; `#__jsm_transactions.idempotency_key` (UNIQUE `idx_idempotency`), `note`, `modified`; seeds the `bank`, `promptpay` and `gateway` payment methods (`INSERT IGNORE`) |
 
 Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
 idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables. Phase 5 will add the

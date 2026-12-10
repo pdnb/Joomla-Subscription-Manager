@@ -25,7 +25,7 @@ src/
   plg_system_jsm/                   user lifecycle (1.1.0); route guard, cache bypass, menu/module filters (Phase 5)
   plg_content_jsm/                  article restriction (Phase 5)
   plg_task_jsm/                     scheduled jobs (Phase 6)
-  plg_jsmpayment_{bank,promptpay,gateway}/   payment adapters (Phase 4)
+  plg_jsmpayment_{bank,promptpay,gateway}/   payment adapters (1.3.0): bank transfer, PromptPay QR, hosted checkout (Stripe)
 build/build.php                     produces dist/pkg_jsm.zip
 tests/Unit, tests/Integration       PHPUnit (integration runs on real MySQL)
 tests/Install, tests/Live           install/upgrade lifecycle and HTTP ACL tests against a real Joomla 6 site
@@ -38,7 +38,7 @@ Namespaces: `Jsm\Component\Jsm\Administrator\…`, `Jsm\Component\Jsm\Site\…`,
 | Layer | Responsibility | Rules |
 |---|---|---|
 | Domain (`src/Domain`) | Status enums with transition tables, `Money` (integer minor units), `Clock` | Pure PHP, fully unit-tested, no I/O |
-| Services (`src/Service`) | Business operations: dashboard stats, audit log, plans, members, checkout, orders, subscriptions, coupons; later payment/access services | Receive `DatabaseInterface` + `Clock` by constructor; all writes in transactions; prepared statements only |
+| Services (`src/Service`) | Business operations: dashboard stats, audit log, plans, members, checkout, orders, subscriptions, coupons, payments, refunds, webhooks; later access services | Receive `DatabaseInterface` + `Clock` by constructor; all writes in transactions; prepared statements only |
 | MVC | Controllers check ACL + CSRF, call services, redirect. Views render. Models are read-side adapters | No business rules in controllers or templates |
 | Plugins | Translate Joomla events into service calls | Built with the J6 constructor pattern (see COMPATIBILITY.md) |
 
@@ -103,13 +103,34 @@ domain exceptions (`ValidationException`, `StateConflictException`, `NotFoundExc
 | `SubscriptionService` | `createPending`, `applyPaidOrder` (new, renewal, upgrade, downgrade), member actions, admin actions with optimistic locking, `processLifecycle` (grace, expiry, period-end cancellation), renewal-failure counting |
 | `CouponService` | Admin CRUD with locked terms once used, `lockAndPrice`, usage ledger `reserve → apply / release` |
 | `BillingMaintenanceService` | `expireDue` + `processLifecycle` + issuing due renewal orders, audited as one run |
-| `Settings` | Typed, clamped component options (currency, grace, order expiry, prefix, renewal lead time, max attempts) |
+| `Settings` | Typed, clamped component options (currency, grace, order expiry, prefix, renewal lead time, max attempts, private storage path, slip size) |
 
 Domain additions: `PlanTerms` (snapshot of billing terms, period arithmetic with billing-day anchor),
 `Proration`, `CouponRule`, `CouponDefinition`.
 
 Lock order everywhere: member → subscription → order → coupon → payment. Site controllers build the `Buyer`
 (user id, view levels, language, IP) from the session only (`Site\Helper\CurrentBuyer`).
+
+## Phase 4 payment layer
+
+```
+jsmpayment plugins ──onJsmPaymentGateways──▶ GatewayRegistry ──▶ PaymentService ──▶ OrderFulfilmentService
+                                                 ▲                  │   ▲
+                         WebhookService ─────────┘   RefundService ─┘   └── SlipStorage (private path)
+```
+
+| Component | Responsibility |
+|---|---|
+| `Payment\PaymentGatewayInterface` + value objects | Provider contract: create, verify, webhook, refund; capabilities and configuration errors |
+| `Payment\PluginGatewayLoader` | Imports the `jsmpayment` group and dispatches `CollectGatewaysEvent` (lazily, on first use) |
+| `PaymentService` | Methods, payment start (amount = order total), slips, officer approve/reject, provider reconciliation with reference/amount/currency checks, expiry. Approval and confirmation fulfil inside one transaction |
+| `RefundService` | Provider refunds (pending → settled) and recorded manual refunds, capped by the remaining amount |
+| `WebhookService` | Authenticate via the gateway, log, deduplicate on `(provider, event_id)`, re-verify payments, settle refunds |
+| `SlipStorage` | Type-checked, randomly named files outside the web root |
+| `HttpClient` / `JoomlaHttpClient` | HTTPS-only outbound calls; a fake client in tests |
+
+A webhook or return URL never sets a status. It only makes JSM ask the provider (`verifyPayment`), and the
+answer is applied only if it matches the stored payment. Lock order is unchanged (… → order → payment).
 
 ## ACL actions (`access.xml`)
 
@@ -123,7 +144,7 @@ Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscriptio
 | 1 | Component skeleton (admin + site MVC, router, dispatcher), full schema, domain enums/value objects, audit log, dashboard and member-portal services, admin dashboard, read-only member dashboard, ACL, config, Web Asset Manager, build, unit/integration/install tests |
 | 2 ✅ | Plans + features, plan categories, members (list, detail, profile, suspend, CSV), Joomla user integration plugin, frontend plan list/detail, billing profile. Plan → resource access mapping moved to Phase 5 with the access engine that uses it |
 | 3 ✅ | Subscription service and state transitions, orders with price snapshots, checkout, coupons, one-time billing, manual renewal, recurring renewal-order workflow, grace period, cancellation, plan changes; admin subscriptions/orders/coupons; member checkout, orders and actions |
-| 4 | `PaymentGatewayInterface`, bank / PromptPay / gateway plugins, webhooks, slip storage |
+| 4 ✅ | `PaymentGatewayInterface`, bank / PromptPay / gateway (Stripe Checkout) plugins, verified callbacks, signed webhooks with replay protection and idempotency, slip storage, refunds, admin payments / methods / webhook events, member payment pages |
 | 5 | `SubscriptionAccessService`, content/system plugins, downloads, cache safety |
 | 6 | Renewal orders, task plugin, notifications via com_mails |
 | 7 | Reports, CSV, full test pass, docs, release ZIP |

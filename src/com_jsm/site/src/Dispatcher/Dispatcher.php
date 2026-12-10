@@ -26,11 +26,18 @@ use Joomla\CMS\Uri\Uri;
 class Dispatcher extends ComponentDispatcher
 {
     /** Views that only an authenticated member may open. */
-    public const MEMBER_VIEWS = ['member', 'profile', 'checkout', 'orders', 'order', 'change'];
+    public const MEMBER_VIEWS = ['member', 'profile', 'checkout', 'orders', 'order', 'change', 'payments', 'payment', 'paymentresult'];
+
+    /** Tasks reachable without a login: provider webhooks, authenticated by their signature instead. */
+    public const PUBLIC_TASKS = ['webhook.receive'];
 
     protected function checkAccess(): void
     {
         parent::checkAccess();
+
+        if (\in_array(strtolower($this->input->getCmd('task', '')), self::PUBLIC_TASKS, true)) {
+            return;
+        }
 
         $view = strtolower($this->input->getCmd('view', 'member'));
 

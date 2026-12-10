@@ -78,7 +78,9 @@ final class Browser
 
         if ($post !== null) {
             curl_setopt($ch, CURLOPT_POST, true);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($post));
+            // A file upload is sent as multipart (flat fields only); everything else as a urlencoded form.
+            $multipart = array_filter($post, static fn ($v): bool => $v instanceof \CURLFile) !== [];
+            curl_setopt($ch, CURLOPT_POSTFIELDS, $multipart ? $post : http_build_query($post));
         }
 
         $raw  = (string) curl_exec($ch);
@@ -363,6 +365,87 @@ try {
     check((int) $one("SELECT cancel_at_period_end FROM {$p}jsm_subscriptions WHERE id = " . (int) $trial['id']) === 0, 'member withdraws the cancellation');
 
     // -------------------------------------------------------------------------------------------------
+    step('Payments: bank transfer, slip upload and payment-officer approval');
+    $bankParams = (string) $one("SELECT params FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'bank'");
+    $bankMethod = (int) $one("SELECT id FROM {$p}jsm_payment_methods WHERE plugin = 'bank'");
+    $methods    = $su->request('administrator/index.php?option=com_jsm&view=paymentmethods');
+    check($methods['status'] === 200 && str_contains($methods['body'], 'task=webhook.receive&amp;provider=gateway'), 'payment methods page lists the webhook URL');
+    $su->request('administrator/index.php?option=com_jsm&view=paymentmethods', ['task' => 'paymentmethod.publish', 'id' => $bankMethod, Browser::token($methods['body']) => 1]);
+    check((int) $one("SELECT state FROM {$p}jsm_payment_methods WHERE id = {$bankMethod}") === 0, 'an unconfigured method cannot be published');
+
+    $cfg = json_encode(['bank_name' => 'Live Test Bank', 'account_name' => 'JSM Live', 'account_number' => '111-2-33333-' . $suffix, 'transfer_hours' => 48]);
+    $db->query("UPDATE {$p}extensions SET params = '" . $db->real_escape_string($cfg) . "' WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'bank'");
+    $methods = $su->request('administrator/index.php?option=com_jsm&view=paymentmethods');
+    $su->request('administrator/index.php?option=com_jsm&view=paymentmethods', ['task' => 'paymentmethod.publish', 'id' => $bankMethod, Browser::token($methods['body']) => 1]);
+    check((int) $one("SELECT state FROM {$p}jsm_payment_methods WHERE id = {$bankMethod}") === 1, 'configured bank method published by the super user');
+
+    $checkout = $reg->request('index.php?option=com_jsm&view=checkout&plan_id=' . $paidPlan);
+    $reg->request('index.php?option=com_jsm', ['task' => 'checkout.place', Browser::token($checkout['body']) => 1, 'plan_id' => $paidPlan]);
+    $payOrder   = $row("SELECT * FROM {$p}jsm_orders WHERE user_id = {$ids['reg']} AND status = 'pending' ORDER BY id DESC LIMIT 1");
+    $payOrderId = (int) ($payOrder['id'] ?? 0);
+    $orderPage  = $reg->request('index.php?option=com_jsm&view=order&id=' . $payOrderId);
+    check(str_contains($orderPage['body'], 'payment.start') && str_contains($orderPage['body'], 'value="bank"'), 'order page offers the published bank method');
+    check(!str_contains($orderPage['body'], 'value="gateway"') && !str_contains($orderPage['body'], 'value="promptpay"'), 'unpublished methods are not offered');
+
+    $reg->request('index.php?option=com_jsm', ['task' => 'payment.start', 'order_id' => $payOrderId, 'method' => 'bank', 'amount' => '1.00', 'status' => 'succeeded', Browser::token($orderPage['body']) => 1]);
+    $pay   = $row("SELECT * FROM {$p}jsm_payments WHERE order_id = {$payOrderId}");
+    $payId = (int) ($pay['id'] ?? 0);
+    check($pay !== null && $pay['amount'] === '299.00' && $pay['status'] === 'pending' && $pay['provider'] === 'bank', 'payment created for the server-side total; forged amount and status ignored', json_encode($pay));
+
+    $payPage = $reg->request('index.php?option=com_jsm&view=payment&id=' . $payId);
+    check($payPage['status'] === 200 && str_contains($payPage['body'], '111-2-33333-' . $suffix) && str_contains($payPage['body'], (string) ($pay['payment_number'] ?? '?')), 'payment page shows the bank account and the payment reference');
+    check((bool) preg_match('/Cache-Control:[^\r\n]*no-store/i', $payPage['headers']), 'payment page is sent with no-store');
+
+    $peek = $other->request('index.php?option=com_jsm&view=payment&id=' . $payId);
+    check($peek['status'] === 404 && !str_contains($peek['body'], '111-2-33333'), 'another member gets 404 for the payment', (string) $peek['status']);
+
+    $png = tempnam(sys_get_temp_dir(), 'slip');
+    $img = imagecreatetruecolor(8, 8);
+    imagestring($img, 1, 0, 0, $suffix, 0xFFFFFF);
+    imagepng($img, $png);
+    $otherTok = Browser::token($other->request('index.php?option=com_jsm&view=orders')['body']);
+    $other->request('index.php?option=com_jsm', ['task' => 'payment.slip', 'id' => $payId, $otherTok => 1, 'slip' => new \CURLFile($png, 'image/png', 'slip.png')]);
+    check($one("SELECT status FROM {$p}jsm_payments WHERE id = {$payId}") === 'pending', 'another member cannot upload a slip to it');
+
+    $reg->request('index.php?option=com_jsm', ['task' => 'payment.slip', 'id' => $payId, Browser::token($payPage['body']) => 1, 'slip' => new \CURLFile($png, 'image/png', 'my slip.png')]);
+    $pay = $row("SELECT * FROM {$p}jsm_payments WHERE id = {$payId}");
+    check($pay['status'] === 'pending_verification' && $pay['slip_mime'] === 'image/png', 'member uploads the slip; payment waits for verification');
+    $slipFile = dirname($site) . '/jsm_private/' . $pay['slip_path'];
+    check(is_file($slipFile) && !str_starts_with(str_replace('\\', '/', realpath($slipFile) ?: ''), str_replace('\\', '/', realpath($site) ?: '?')), 'slip stored outside the web root');
+    check($one("SELECT status FROM {$p}jsm_subscriptions WHERE id = " . (int) $payOrder['subscription_id']) === 'pending', 'a slip alone activates nothing');
+
+    $detail = $mgr->request('administrator/index.php?option=com_jsm&view=payment&id=' . $payId);
+    check($detail['status'] === 200 && !str_contains($detail['body'], 'payment.approve') && !str_contains($detail['body'], 'task=payment.slip'), 'administrator without jsm.payment.approve sees no approve form or slip link');
+    $mgr->request('administrator/index.php?option=com_jsm', ['task' => 'payment.approve', 'id' => $payId, 'amount_received' => '299.00', Browser::token($detail['body']) => 1]);
+    check($one("SELECT status FROM {$p}jsm_payments WHERE id = {$payId}") === 'pending_verification', 'forged approval denied');
+    $slip = $mgr->request('administrator/index.php?option=com_jsm&task=payment.slip&id=' . $payId . '&' . Browser::token($detail['body']) . '=1', null, false);
+    check(!str_contains($slip['headers'], 'image/png'), 'slip not served without jsm.payment.approve');
+
+    $detail = $su->request('administrator/index.php?option=com_jsm&view=payment&id=' . $payId);
+    check(str_contains($detail['body'], 'payment.approve') && str_contains($detail['body'], 'task=payment.slip'), 'super user sees the slip and the verification form');
+    $tok  = Browser::token($detail['body']);
+    $slip = $su->request('administrator/index.php?option=com_jsm&task=payment.slip&id=' . $payId . '&' . $tok . '=1', null, false);
+    check(str_contains($slip['headers'], 'image/png') && (bool) preg_match('/X-Content-Type-Options:\s*nosniff/i', $slip['headers']) && (bool) preg_match('/Content-Security-Policy:[^\r\n]*sandbox/i', $slip['headers']) && $slip['body'] === file_get_contents($png), 'slip streamed to the officer with nosniff and a sandbox CSP');
+
+    $su->request('administrator/index.php?option=com_jsm', ['task' => 'payment.approve', 'id' => $payId, 'amount_received' => '29.90', $tok => 1]);
+    check($one("SELECT status FROM {$p}jsm_payments WHERE id = {$payId}") === 'pending_verification', 'approval with a different amount received is refused');
+    $su->request('administrator/index.php?option=com_jsm', ['task' => 'payment.approve', 'id' => $payId, 'amount_received' => '299.00', 'note' => 'Seen on statement', $tok => 1]);
+    $pay = $row("SELECT * FROM {$p}jsm_payments WHERE id = {$payId}");
+    check($pay['status'] === 'succeeded' && (int) $pay['verified_by'] === $ids['su'], 'super user approves; payment succeeded and attributed');
+    check($one("SELECT status FROM {$p}jsm_subscriptions WHERE id = " . (int) $payOrder['subscription_id']) === 'active' && $one("SELECT status FROM {$p}jsm_orders WHERE id = {$payOrderId}") === 'paid', 'approval fulfils the order and activates the subscription');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE entity_type = 'payment' AND entity_id = {$payId} AND action IN ('payment.slip_submitted', 'payment.slip_viewed', 'payment.approved')") === 3, 'slip, viewing and approval audited');
+
+    $su->request('administrator/index.php?option=com_jsm', ['task' => 'payment.approve', 'id' => $payId, 'amount_received' => '299.00', $tok => 1]);
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_subscription_history WHERE action = 'activate' AND subscription_id = " . (int) $payOrder['subscription_id']) === 1, 'second approval does not activate twice');
+
+    $detail = $su->request('administrator/index.php?option=com_jsm&view=payment&id=' . $payId);
+    $su->request('administrator/index.php?option=com_jsm', ['task' => 'payment.refund', 'id' => $payId, 'amount' => '99.00', 'reason' => 'Live goodwill', 'external_reference' => 'TRF-' . $suffix, Browser::token($detail['body']) => 1]);
+    check($one("SELECT status FROM {$p}jsm_payments WHERE id = {$payId}") === 'partially_refunded' && $one("SELECT refunded_amount FROM {$p}jsm_payments WHERE id = {$payId}") === '99.00', 'manual refund recorded');
+    $history = $reg->request('index.php?option=com_jsm&view=payments');
+    check($history['status'] === 200 && str_contains($history['body'], (string) $pay['payment_number']), 'payment appears in the member payment history');
+    @unlink($png);
+
+    // -------------------------------------------------------------------------------------------------
     step('Joomla user deletion (plg_system_jsm)');
     $userList = $su->request('administrator/index.php?option=com_users&view=users');
     $su->request('administrator/index.php?option=com_users&view=users', ['task' => 'users.delete', 'cid' => [$ids['reg']], 'boxchecked' => 1, Browser::token($userList['body']) => 1]);
@@ -394,7 +477,22 @@ try {
     $db->query("DELETE h FROM {$p}jsm_subscription_history h JOIN {$p}jsm_subscriptions s ON s.id = h.subscription_id WHERE s.user_id IN ({$idList})");
     $db->query("DELETE u FROM {$p}jsm_coupon_usages u JOIN {$p}jsm_orders o ON o.id = u.order_id WHERE o.user_id IN ({$idList})");
     $db->query("DELETE i FROM {$p}jsm_order_items i JOIN {$p}jsm_orders o ON o.id = i.order_id WHERE o.user_id IN ({$idList})");
+    $res = $db->query("SELECT slip_path FROM {$p}jsm_payments WHERE user_id IN ({$idList}) AND slip_path IS NOT NULL");
+
+    foreach ($res ? $res->fetch_all() : [] as [$slipPath]) {
+        @unlink(dirname($site) . '/jsm_private/' . $slipPath);
+    }
+
+    $db->query("DELETE t FROM {$p}jsm_transactions t JOIN {$p}jsm_payments y ON y.id = t.payment_id WHERE y.user_id IN ({$idList})");
+    $db->query("DELETE FROM {$p}jsm_audit_logs WHERE entity_type = 'payment' AND entity_id IN (SELECT id FROM {$p}jsm_payments WHERE user_id IN ({$idList}))");
     $db->query("DELETE FROM {$p}jsm_payments WHERE user_id IN ({$idList})");
+
+    if (isset($bankParams)) {
+        $db->query("UPDATE {$p}extensions SET params = '" . $db->real_escape_string($bankParams) . "' WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'bank'");
+        $db->query("UPDATE {$p}jsm_payment_methods SET state = 0 WHERE plugin = 'bank'");
+        $db->query("DELETE FROM {$p}jsm_audit_logs WHERE entity_type = 'payment_method'");
+    }
+
     $db->query("DELETE FROM {$p}jsm_orders WHERE user_id IN ({$idList})");
     $db->query("DELETE FROM {$p}jsm_subscriptions WHERE user_id IN ({$idList})");
     $db->query("DELETE FROM {$p}jsm_coupons WHERE code LIKE 'LIVE" . strtoupper($suffix) . "'");

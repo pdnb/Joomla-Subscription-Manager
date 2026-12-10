@@ -15,8 +15,20 @@ use Joomla\Database\DatabaseInterface;
 use Joomla\Database\QueryInterface;
 
 return new class () implements InstallerScriptInterface {
-    /** Whether plg_system_jsm was already registered before this install/update run. */
-    private bool $pluginExisted = false;
+    /**
+     * Plugins the package enables when a run adds them: [folder, element]. The payment plugins only make
+     * gateways available; no method is offered to payers until an administrator configures its plugin and
+     * publishes it under Components > JSM > Payment Methods.
+     */
+    private const PLUGINS = [
+        ['system', 'jsm'],
+        ['jsmpayment', 'bank'],
+        ['jsmpayment', 'promptpay'],
+        ['jsmpayment', 'gateway'],
+    ];
+
+    /** @var array<string, bool> "folder/element" => registered before this install/update run */
+    private array $existed = [];
 
     public function install(InstallerAdapter $adapter): bool
     {
@@ -39,9 +51,6 @@ return new class () implements InstallerScriptInterface {
             return true;
         }
 
-        $db                  = $this->db();
-        $this->pluginExisted = (bool) $db->setQuery($this->pluginQuery($db->createQuery()->select($db->quoteName('extension_id'))->from($db->quoteName('#__extensions'))))->loadResult();
-
         if (version_compare(PHP_VERSION, '8.3.0', '<')
             || version_compare(JVERSION, '6.0.0', '<')
             || (new Version())->isCompatible('7.0.0')) {
@@ -50,19 +59,33 @@ return new class () implements InstallerScriptInterface {
             return false;
         }
 
+        $db = $this->db();
+
+        foreach (self::PLUGINS as [$folder, $element]) {
+            $this->existed[$folder . '/' . $element] = (bool) $db->setQuery(
+                $this->pluginQuery($db->createQuery()->select($db->quoteName('extension_id'))->from($db->quoteName('#__extensions')), $folder, $element)
+            )->loadResult();
+        }
+
         return true;
     }
 
     public function postflight(string $type, InstallerAdapter $adapter): bool
     {
-        // The system plugin carries the Joomla user integration. Enable it when this run adds it
-        // (fresh install, or an upgrade from 1.0.0 which had no plugin), but never re-enable a
-        // plugin an administrator deliberately disabled.
-        if ($type !== 'uninstall' && !$this->pluginExisted) {
-            $db = $this->db();
-            $db->setQuery(
-                $this->pluginQuery($db->createQuery()->update($db->quoteName('#__extensions'))->set($db->quoteName('enabled') . ' = 1'))
-            )->execute();
+        if ($type === 'uninstall') {
+            return true;
+        }
+
+        // Enable a plugin when this run adds it (fresh install, or an upgrade from a version without it),
+        // but never re-enable a plugin an administrator deliberately disabled.
+        $db = $this->db();
+
+        foreach (self::PLUGINS as [$folder, $element]) {
+            if (!($this->existed[$folder . '/' . $element] ?? false)) {
+                $db->setQuery(
+                    $this->pluginQuery($db->createQuery()->update($db->quoteName('#__extensions'))->set($db->quoteName('enabled') . ' = 1'), $folder, $element)
+                )->execute();
+            }
         }
 
         return true;
@@ -73,13 +96,13 @@ return new class () implements InstallerScriptInterface {
         return Factory::getContainer()->get(DatabaseInterface::class);
     }
 
-    private function pluginQuery(QueryInterface $query): QueryInterface
+    private function pluginQuery(QueryInterface $query, string $folder, string $element): QueryInterface
     {
         $db = $this->db();
 
         return $query
             ->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
-            ->where($db->quoteName('folder') . ' = ' . $db->quote('system'))
-            ->where($db->quoteName('element') . ' = ' . $db->quote('jsm'));
+            ->where($db->quoteName('folder') . ' = ' . $db->quote($folder))
+            ->where($db->quoteName('element') . ' = ' . $db->quote($element));
     }
 };

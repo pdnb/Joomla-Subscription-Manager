@@ -21,6 +21,18 @@ final class AclTest extends TestCase
         self::assertSame('jsm.export', Acl::actionFor('members.export'));
     }
 
+    public function testPaymentTasksRequirePaymentPermissions(): void
+    {
+        foreach (['payment.approve', 'payment.reject', 'payment.reconcile', 'payment.slip'] as $task) {
+            self::assertSame('jsm.payment.approve', Acl::actionFor($task), $task);
+        }
+
+        self::assertSame('jsm.payment.refund', Acl::actionFor('payment.refund'));
+        self::assertSame('core.edit.state', Acl::actionFor('paymentmethod.publish'));
+        self::assertNull(Acl::actionFor('payment.delete'));
+        self::assertNull(Acl::actionFor('payment.markpaid'));
+    }
+
     public function testUnknownTasksAreDenied(): void
     {
         foreach (['member.delete', 'members.publish', 'member.suspendx', '', 'export'] as $task) {

@@ -4,7 +4,7 @@ A Joomla 6 extension package for memberships, subscription plans, billing, payme
 control. It is built on Joomla's own users, ACL, MVC, database, events, mail and Web Asset Manager, and it does
 not modify Joomla core.
 
-**Status: Phase 3 of 7 (Subscription lifecycle and checkout) complete — version 1.2.0.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+**Status: Phase 4 of 7 (Payment architecture and providers) complete — version 1.3.0.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
 phase plan.
 
 | Phase | Status |
@@ -12,12 +12,27 @@ phase plan.
 | 1 Foundation and component | ✅ done |
 | 2 Plans and members | ✅ done |
 | 3 Subscription lifecycle and checkout | ✅ done |
-| 4 Payment architecture and providers | planned |
+| 4 Payment architecture and providers | ✅ done |
 | 5 Access control and content restriction | planned |
 | 6 Renewal and notifications | planned |
 | 7 Reports, testing and release | planned |
 
-## What Phase 3 delivers
+## What Phase 4 delivers
+
+* **Payment plugins** in a new `jsmpayment` group: bank transfer, PromptPay QR and a provider-independent
+  payment gateway with a Stripe Checkout adapter. Credentials live only in plugin settings.
+* **Nothing is paid until verified**: manual payments need a payment officer who confirms the amount that
+  actually arrived; provider payments are confirmed only after JSM asks the provider and the reference,
+  amount and currency match. Webhooks and return pages only trigger that check.
+* **Webhooks**: signature and timestamp verification, replay protection, idempotent processing, every
+  delivery logged, provider outages retried.
+* **Slips** stored privately outside the web root, type-checked, hashed and shown only to payment officers.
+* **Refunds** through the provider or recorded manually, partial or full, with idempotency and audit.
+* **Admin**: Payments, Payment Methods and Webhook Events. **Site**: pay from the order, Payment, Payment
+  result and My Payments pages.
+* See [PAYMENT_INTEGRATION](PAYMENT_INTEGRATION.md) for setup, including the Stripe Dashboard steps.
+
+## What Phase 3 delivered
 
 * **Checkout**: members pick a plan, see the price worked out on the server (trial, coupon), and place an
   order. Prices, discounts and plan terms are never read from the browser. Every order keeps an immutable
@@ -96,9 +111,9 @@ JOOMLA6_PATH=/path/to/joomla6 vendor/bin/phpstan analyse -c phpstan.neon.dist
 ## Documentation
 
 [INSTALLATION](INSTALLATION.md) · [CONFIGURATION](CONFIGURATION.md) · [ADMIN_GUIDE](ADMIN_GUIDE.md) ·
-[MEMBER_GUIDE](MEMBER_GUIDE.md) · [SECURITY](SECURITY.md) ·
+[MEMBER_GUIDE](MEMBER_GUIDE.md) · [SECURITY](SECURITY.md) · [PAYMENT_INTEGRATION](PAYMENT_INTEGRATION.md) ·
+[API_DOCUMENTATION](API_DOCUMENTATION.md) ·
 [DATABASE_SCHEMA](DATABASE_SCHEMA.md) · [TESTING](TESTING.md) · [CHANGELOG](CHANGELOG.md) ·
 [Compatibility](docs/COMPATIBILITY.md) · [Architecture](docs/ARCHITECTURE.md)
 
-PAYMENT_INTEGRATION and API_DOCUMENTATION will be written in the phases that build those features, so they
-never describe behaviour that doesn't exist yet. The admin and member guides grow with each phase.
+The admin and member guides grow with each phase.
