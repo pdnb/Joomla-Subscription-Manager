@@ -449,7 +449,7 @@ final class Migration
             }
 
             $slug = trim((string) $p->alias) !== '' ? (string) $p->alias : (string) $p->title;
-            $slug = 'j3-' . (PlanDefinition::slug($slug) ?: 'plan-' . $pid);
+            $slug = PlanDefinition::slug($slug) ?: 'plan-' . $pid;
             $n    = PlanDefinition::normalise([
                 'title'          => (string) $p->title,
                 'alias'          => $slug,
