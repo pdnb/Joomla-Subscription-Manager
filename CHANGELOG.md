@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.2] - 2026-12-11
+
+### Fixed
+- The admin Member and Order pages listed each payment with its plugin element (for example "twoctwop"), and
+  the Subscription page did the same for renewal charge attempts. They now show the payment method title,
+  such as "2C2P (card / QR / mobile banking)", as the Payments list already did. The plugin element is still
+  shown if the method no longer exists.
+
 ## [1.8.1] - 2026-12-11
 
 ### Fixed

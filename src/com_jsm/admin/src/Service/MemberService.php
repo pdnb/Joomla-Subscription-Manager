@@ -214,11 +214,12 @@ final class MemberService
         $payments = $this->db->setQuery(
             $this->db->createQuery()
                 ->select($this->db->quoteName(
-                    ['pay.id', 'pay.payment_number', 'pay.provider', 'pay.amount', 'pay.refunded_amount', 'pay.currency', 'pay.status', 'pay.paid_at', 'pay.created', 'o.order_number'],
-                    ['id', 'payment_number', 'provider', 'amount', 'refunded_amount', 'currency', 'status', 'paid_at', 'created', 'order_number']
+                    ['pay.id', 'pay.payment_number', 'pay.provider', 'pay.amount', 'pay.refunded_amount', 'pay.currency', 'pay.status', 'pay.paid_at', 'pay.created', 'o.order_number', 'm.title'],
+                    ['id', 'payment_number', 'provider', 'amount', 'refunded_amount', 'currency', 'status', 'paid_at', 'created', 'order_number', 'method_title']
                 ))
                 ->from($this->db->quoteName('#__jsm_payments', 'pay'))
                 ->join('INNER', $this->db->quoteName('#__jsm_orders', 'o'), $this->db->quoteName('o.id') . ' = ' . $this->db->quoteName('pay.order_id'))
+                ->join('LEFT', $this->db->quoteName('#__jsm_payment_methods', 'm'), $this->db->quoteName('m.id') . ' = ' . $this->db->quoteName('pay.payment_method_id'))
                 ->where($this->db->quoteName('o.member_id') . ' = :mid')
                 ->order($this->db->quoteName('pay.created') . ' DESC')
                 ->bind(':mid', $memberId, ParameterType::INTEGER)

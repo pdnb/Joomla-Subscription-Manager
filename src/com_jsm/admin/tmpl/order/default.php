@@ -110,7 +110,7 @@ $m    = static fn (string $v): string => JsmHtml::money($v, (string) $o->currenc
                         <tbody>
                         <?php foreach ($this->payments as $p) : ?>
                             <tr>
-                                <td><a href="<?php echo Route::_('index.php?option=com_jsm&view=payment&id=' . (int) $p->id); ?>"><?php echo $this->escape((string) $p->payment_number); ?></a> <span class="small text-muted"><?php echo $this->escape((string) $p->provider); ?></span></td>
+                                <td><a href="<?php echo Route::_('index.php?option=com_jsm&view=payment&id=' . (int) $p->id); ?>"><?php echo $this->escape((string) $p->payment_number); ?></a> <span class="small text-muted"><?php echo $this->escape((string) ($p->method_title ?: $p->provider)); ?></span></td>
                                 <td class="text-end"><?php echo JsmHtml::money((string) $p->amount, (string) $p->currency); ?></td>
                                 <td><?php echo $st('COM_JSM_PAYMENT_STATUS_', $p->status); ?></td>
                                 <td><?php echo $date($p->paid_at ?: $p->created); ?></td>

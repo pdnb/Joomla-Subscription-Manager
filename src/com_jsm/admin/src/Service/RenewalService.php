@@ -306,9 +306,12 @@ final class RenewalService
     public function attempts(int $subscriptionId, int $limit = 50): array
     {
         return $this->db->setQuery(
-            $this->db->createQuery()->select('*')->from($this->db->quoteName('#__jsm_charge_attempts'))
-                ->where($this->db->quoteName('subscription_id') . ' = :id')->bind(':id', $subscriptionId, ParameterType::INTEGER)
-                ->order($this->db->quoteName('id') . ' DESC')->setLimit($limit)
+            $this->db->createQuery()
+                ->select('a.*')->select($this->db->quoteName('m.title', 'method_title'))
+                ->from($this->db->quoteName('#__jsm_charge_attempts', 'a'))
+                ->join('LEFT', $this->db->quoteName('#__jsm_payment_methods', 'm'), $this->db->quoteName('m.plugin') . ' = ' . $this->db->quoteName('a.provider'))
+                ->where($this->db->quoteName('a.subscription_id') . ' = :id')->bind(':id', $subscriptionId, ParameterType::INTEGER)
+                ->order($this->db->quoteName('a.id') . ' DESC')->setLimit($limit)
         )->loadObjectList();
     }
 

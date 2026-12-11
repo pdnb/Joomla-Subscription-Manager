@@ -326,10 +326,14 @@ final class OrderService
     {
         return $this->db->setQuery(
             $this->db->createQuery()
-                ->select($this->db->quoteName(['id', 'payment_number', 'provider', 'amount', 'refunded_amount', 'currency', 'status', 'paid_at', 'created']))
-                ->from($this->db->quoteName('#__jsm_payments'))
-                ->where($this->db->quoteName('order_id') . ' = :id')->bind(':id', $orderId, ParameterType::INTEGER)
-                ->order($this->db->quoteName('id'))
+                ->select($this->db->quoteName(
+                    ['p.id', 'p.payment_number', 'p.provider', 'p.amount', 'p.refunded_amount', 'p.currency', 'p.status', 'p.paid_at', 'p.created', 'm.title'],
+                    ['id', 'payment_number', 'provider', 'amount', 'refunded_amount', 'currency', 'status', 'paid_at', 'created', 'method_title']
+                ))
+                ->from($this->db->quoteName('#__jsm_payments', 'p'))
+                ->join('LEFT', $this->db->quoteName('#__jsm_payment_methods', 'm'), $this->db->quoteName('m.id') . ' = ' . $this->db->quoteName('p.payment_method_id'))
+                ->where($this->db->quoteName('p.order_id') . ' = :id')->bind(':id', $orderId, ParameterType::INTEGER)
+                ->order($this->db->quoteName('p.id'))
         )->loadObjectList();
     }
 

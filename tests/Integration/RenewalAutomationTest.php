@@ -177,6 +177,11 @@ final class RenewalAutomationTest extends BillingTestCase
         self::assertSame($attempt->idempotency_key, $this->gateway->charges[0]->idempotencyKey);
         self::assertSame('paid', $this->order((int) $attempt->order_id)->status);
         self::assertSame('300.00', $this->gateway->charges[0]->amount->toDecimal());
+        self::assertSame(
+            (string) self::$db->setQuery("SELECT title FROM jt_jsm_payment_methods WHERE plugin = '" . $attempt->provider . "'")->loadResult(),
+            $this->services->renewals()->attempts($subId)[0]->method_title,
+            'the subscription page names the attempt method by its title'
+        );
 
         // Running again (or in parallel) charges nothing more.
         self::assertSame(0, array_sum($this->services->renewals()->chargeDue()));
