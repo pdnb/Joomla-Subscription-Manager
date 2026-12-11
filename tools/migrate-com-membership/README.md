@@ -36,6 +36,11 @@ Exit code: `0` = everything imported/verified, `1` = errors or verify failed, `2
 - J3 plans become `custom` yearly JSM plans (alias from the J3 alias or title, with `-<J3 id>` added only if that
   alias is already taken; params `{"j3_plan_id", "price_baht"}`, USD price, unpublished stays unpublished)
   mapped to their Joomla group (13 Regular / 14 Student).
+- Migrated plans get a fixed expiry date: 31 December, read from the J3 configuration (`expired_fix_day` /
+  `expired_fix_month`, falling back to 31/12). In JSM a new purchase of such a plan ends on the next 31 December
+  not yet passed, plus (years - 1) more years, and a renewal adds whole years to the current end date. Checkout shows
+  "valid until". Plans that were already imported and have no fixed expiry are updated on a re-run (reported as
+  "fixed expiry set on existing"); plans that already have one are left alone.
 - One JSM member per user (skips J3 rows whose user no longer exists, and lists them).
 - Every J3 subscription becomes an order `J3-<id>`, one order item, one subscription (ends 23:59:59 on `plan_end` in the
   site time zone, stored as UTC) and one `create` history row. Status mapping: active and `plan_end >= today` is

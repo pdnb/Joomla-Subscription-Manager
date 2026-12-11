@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.9.0] - 2026-12-11 (Fixed plan expiry date)
+
+### Added
+- Year-based plans can have a fixed expiry date (day and month, for example 31 December), following the J3 rule:
+  a new term ends on the next such date not yet passed plus (years - 1) more years, and renewals add whole years.
+- Checkout shows "valid until" for plans with a fixed expiry date, and order items snapshot the fixed date.
+- The com_membership migration script sets 31 December (from the J3 configuration) on migrated plans, and
+  updates already-imported plans that have none.
+- Schema update 1.9.0.sql (plans and order items gain fixed_end_month / fixed_end_day).
+
 ## [1.8.2] - 2026-12-11
 
 ### Fixed
