@@ -11,6 +11,7 @@ namespace Jsm\Component\Jsm\Administrator\Service;
 
 use Jsm\Component\Jsm\Administrator\Domain\AutoRenewStatus;
 use Jsm\Component\Jsm\Administrator\Domain\Clock;
+use Jsm\Component\Jsm\Administrator\Domain\NotificationEvent;
 use Jsm\Component\Jsm\Administrator\Domain\DateRange;
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
 use Jsm\Component\Jsm\Administrator\Domain\OrderStatus;
@@ -37,7 +38,8 @@ final class SubscriptionService
         private readonly AuditLogService $audit,
         private readonly TransactionRunner $tx,
         private readonly OrderService $orders,
-        private readonly SubscriptionHistory $history
+        private readonly SubscriptionHistory $history,
+        private readonly ?NotificationService $notifications = null
     ) {
     }
 
@@ -187,6 +189,13 @@ final class SubscriptionService
 
         $this->update($sub, $row);
         $this->history->record((int) $sub->id, $action, $from->value, $to->value, $actorType, $actorId, $ctx + ['end_date_after' => $row['end_date']]);
+
+        $renewed = $action === SubscriptionHistory::RENEW || $action === SubscriptionHistory::DOWNGRADE;
+        $this->notifications?->subscriptionEvent(
+            $renewed ? NotificationEvent::SubscriptionRenewed : NotificationEvent::SubscriptionActivated,
+            (int) $sub->id,
+            ($renewed ? 'subscription_renewed:' : 'subscription_activated:') . (int) $sub->id . ':' . (int) $order->id
+        );
     }
 
     /**
@@ -371,19 +380,35 @@ final class SubscriptionService
      *
      * @return array{grace: int, expired: int, cancelled: int}
      */
-    public function processLifecycle(int $defaultGraceDays, int $limit = 500): array
+    public const LIFECYCLE_ALL   = 'all';
+    public const LIFECYCLE_ENDED = 'ended';
+    public const LIFECYCLE_GRACE = 'grace';
+
+    /**
+     * Moves subscriptions whose time is up. $scope limits the work to one scheduled task: 'ended' handles active
+     * subscriptions past end_date (grace, expiry or the scheduled cancellation), 'grace' expires those whose grace
+     * period is over. Each row is re-checked under its lock, so concurrent or repeated runs change nothing twice.
+     *
+     * @return array{grace: int, expired: int, cancelled: int}
+     */
+    public function processLifecycle(int $defaultGraceDays, int $limit = 500, string $scope = self::LIFECYCLE_ALL): array
     {
         $now    = $this->clock->now();
         $nowDb  = (string) self::db($now);
         $counts = ['grace' => 0, 'expired' => 0, 'cancelled' => 0];
-
+        $ended  = '(' . $this->db->quoteName('status') . " = 'active' AND " . $this->db->quoteName('end_date') . ' IS NOT NULL AND ' . $this->db->quoteName('end_date') . ' <= :now1)';
+        $grace  = '(' . $this->db->quoteName('status') . " = 'grace' AND " . $this->db->quoteName('grace_end') . ' <= :now2)';
+        $where  = match ($scope) {
+            self::LIFECYCLE_ENDED => $ended . ' AND :now2 IS NOT NULL',
+            self::LIFECYCLE_GRACE => $grace . ' AND :now1 IS NOT NULL',
+            default               => '(' . $ended . ' OR ' . $grace . ')',
+        };
         $due = $this->db->setQuery(
             $this->db->createQuery()
                 ->select($this->db->quoteName('id'))
                 ->from($this->db->quoteName('#__jsm_subscriptions'))
-                ->where('((' . $this->db->quoteName('status') . " = 'active' AND " . $this->db->quoteName('end_date') . ' IS NOT NULL AND '
-                    . $this->db->quoteName('end_date') . ' <= :now1) OR (' . $this->db->quoteName('status') . " = 'grace' AND "
-                    . $this->db->quoteName('grace_end') . ' <= :now2))')
+                ->where($where)
+
                 ->bind(':now1', $nowDb)
                 ->bind(':now2', $nowDb)
                 ->order($this->db->quoteName('id'))
@@ -391,7 +416,7 @@ final class SubscriptionService
         )->loadColumn();
 
         foreach ($due as $id) {
-            $result = $this->tx->run(function () use ($id, $now, $defaultGraceDays): ?string {
+            $result = $this->tx->run(function () use ($id, $now, $defaultGraceDays, $scope): ?string {
                 $sub = $this->tx->lock('#__jsm_subscriptions', (int) $id);
 
                 if (!$sub) {
@@ -400,7 +425,7 @@ final class SubscriptionService
 
                 $status = SubscriptionStatus::from((string) $sub->status);
 
-                if ($status === SubscriptionStatus::Active && $sub->end_date !== null && self::utc((string) $sub->end_date) <= $now) {
+                if ($scope !== self::LIFECYCLE_GRACE && $status === SubscriptionStatus::Active && $sub->end_date !== null && self::utc((string) $sub->end_date) <= $now) {
                     if ((int) $sub->cancel_at_period_end === 1) {
                         $this->cancelLocked($sub, AuditLogService::ACTOR_SYSTEM, null, 'period ended after cancellation');
 
@@ -417,6 +442,7 @@ final class SubscriptionService
                             'end_date_before' => $sub->end_date,
                             'reason'          => 'grace until ' . self::db($graceEnd),
                         ]);
+                        $this->notifications?->subscriptionEvent(NotificationEvent::GraceStarted, (int) $sub->id, 'grace_started:' . (int) $sub->id . ':' . $sub->end_date);
 
                         return 'grace';
                     }
@@ -426,7 +452,7 @@ final class SubscriptionService
                     return 'expired';
                 }
 
-                if ($status === SubscriptionStatus::Grace && $sub->grace_end !== null && self::utc((string) $sub->grace_end) <= $now) {
+                if ($scope !== self::LIFECYCLE_ENDED && $status === SubscriptionStatus::Grace && $sub->grace_end !== null && self::utc((string) $sub->grace_end) <= $now) {
                     $this->expireLocked($sub);
 
                     return 'expired';
@@ -463,6 +489,79 @@ final class SubscriptionService
             $this->history->record($subscriptionId, SubscriptionHistory::RENEWAL_FAILED, $sub->status, $sub->status, AuditLogService::ACTOR_SYSTEM, null, [
                 'reason' => mb_substr(trim($reason), 0, 400) . ' (attempt ' . $attempts . ')',
             ]);
+        });
+    }
+
+    /**
+     * Keeps the provider reference of a payment method the member agreed to save, for automatic renewal. Only while
+     * auto-renewal is on; called by PaymentService inside the verified payment's transaction.
+     */
+    public function storeSavedMethod(int $subscriptionId, int $paymentMethodId, string $reference): void
+    {
+        $this->tx->run(function () use ($subscriptionId, $paymentMethodId, $reference): void {
+            $sub = $this->lockOrFail($subscriptionId);
+
+            if ($sub->auto_renew_status !== AutoRenewStatus::Active->value || $reference === '' || mb_strlen($reference) > 191) {
+                return;
+            }
+
+            if ($sub->provider_token_ref === $reference && (int) $sub->payment_method_id === $paymentMethodId) {
+                return;
+            }
+
+            $this->update($sub, ['provider_token_ref' => $reference, 'payment_method_id' => $paymentMethodId]);
+            $this->history->record($subscriptionId, SubscriptionHistory::AUTO_RENEW, $sub->status, $sub->status, AuditLogService::ACTOR_SYSTEM, null, [
+                'reason' => 'payment method saved for automatic renewal',
+            ]);
+        });
+    }
+
+    /**
+     * An automatic charge failed and will be tried again at $retryAt. Inside or outside a transaction.
+     */
+    public function scheduleRenewalRetry(int $subscriptionId, \DateTimeImmutable $retryAt, string $reason): void
+    {
+        $this->tx->run(function () use ($subscriptionId, $retryAt, $reason): void {
+            $sub = $this->lockOrFail($subscriptionId);
+
+            if ($sub->auto_renew_status !== AutoRenewStatus::Active->value) {
+                return;
+            }
+
+            $attempts = (int) $sub->renewal_attempts + 1;
+            $this->update($sub, ['renewal_attempts' => $attempts, 'next_billing_at' => self::db($retryAt)]);
+            $this->history->record($subscriptionId, SubscriptionHistory::RENEWAL_FAILED, $sub->status, $sub->status, AuditLogService::ACTOR_SYSTEM, null, [
+                'reason' => mb_substr(trim($reason), 0, 300) . ' (attempt ' . $attempts . ', retry ' . self::db($retryAt) . ' UTC)',
+            ]);
+        });
+    }
+
+    /**
+     * Automatic charging stopped for good (non-retryable decline, authentication required or the last retry
+     * failed): auto-renew becomes 'failed', the saved method reference is dropped and the member renews manually
+     * with the open renewal order. Access still follows end_date and the grace period.
+     *
+     * @return bool false when auto-renew had already stopped
+     */
+    public function stopAutoRenew(int $subscriptionId, string $reason): bool
+    {
+        return $this->tx->run(function () use ($subscriptionId, $reason): bool {
+            $sub = $this->lockOrFail($subscriptionId);
+
+            if ($sub->auto_renew_status !== AutoRenewStatus::Active->value) {
+                return false;
+            }
+
+            $this->update($sub, [
+                'renewal_attempts'  => (int) $sub->renewal_attempts + 1,
+                'auto_renew_status' => AutoRenewStatus::Failed->value,
+                'next_billing_at'   => null,
+            ]);
+            $this->history->record($subscriptionId, SubscriptionHistory::RENEWAL_FAILED, $sub->status, $sub->status, AuditLogService::ACTOR_SYSTEM, null, [
+                'reason' => mb_substr(trim($reason), 0, 400) . ' (automatic renewal stopped)',
+            ]);
+
+            return true;
         });
     }
 
@@ -591,6 +690,11 @@ final class SubscriptionService
             'reason'          => $reason,
         ]);
         $this->audit->record('subscription.cancel', 'subscription', (int) $sub->id, $actorType, $actorId, ['status' => $from->value], ['status' => 'cancelled', 'reason' => $reason]);
+
+        // A pending subscription never started: its member hears about the unpaid order, not a cancellation.
+        if ($from !== SubscriptionStatus::Pending) {
+            $this->notifications?->subscriptionEvent(NotificationEvent::SubscriptionCancelled, (int) $sub->id, 'subscription_cancelled:' . (int) $sub->id . ':' . $sub->cancelled_at);
+        }
     }
 
     private function expireLocked(object $sub): void
@@ -601,11 +705,18 @@ final class SubscriptionService
         $this->history->record((int) $sub->id, SubscriptionHistory::EXPIRE, $from->value, SubscriptionStatus::Expired->value, AuditLogService::ACTOR_SYSTEM, null, [
             'end_date_before' => $sub->end_date,
         ]);
+        $this->notifications?->subscriptionEvent(NotificationEvent::SubscriptionExpired, (int) $sub->id, 'subscription_expired:' . (int) $sub->id . ':' . $sub->end_date);
     }
 
     /** @param array<string, scalar|null> $changes */
     private function update(object $sub, array $changes): void
     {
+        if (isset($changes['auto_renew_status']) && $changes['auto_renew_status'] !== AutoRenewStatus::Active->value) {
+            // No automatic charge can happen without auto-renew: forget the provider's saved method reference.
+            $changes['provider_token_ref'] = null;
+            $changes['payment_method_id']  = null;
+        }
+
         $row           = (object) $changes;
         $row->id       = (int) $sub->id;
         $row->version  = (int) $sub->version + 1;

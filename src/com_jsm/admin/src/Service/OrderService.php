@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Jsm\Component\Jsm\Administrator\Service;
 
 use Jsm\Component\Jsm\Administrator\Domain\Clock;
+use Jsm\Component\Jsm\Administrator\Domain\NotificationEvent;
 use Jsm\Component\Jsm\Administrator\Domain\DateRange;
 use Jsm\Component\Jsm\Administrator\Domain\Money;
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
@@ -40,14 +41,21 @@ final class OrderService
         private readonly TransactionRunner $tx,
         private readonly CouponService $coupons,
         private readonly SubscriptionHistory $history,
-        private readonly Settings $settings
+        private readonly Settings $settings,
+        private readonly ?NotificationService $notifications = null
     ) {
     }
 
+    private static function later(\DateTimeImmutable $default, mixed $requested): \DateTimeImmutable
+    {
+        return $requested instanceof \DateTimeImmutable && $requested > $default ? $requested : $default;
+    }
+
     /**
-     * Creates a pending order with one snapshot line. Must run inside a transaction.
+     * Creates a pending order with one snapshot line. Must run inside a transaction. A renewal may ask for a later
+     * payment deadline (expires_at) than order_expiry_hours; an earlier one is ignored.
      *
-     * @param array{user_id: int, member_id: int, subscription_id: ?int, ip_address?: ?string, notes?: ?string} $header
+     * @param array{user_id: int, member_id: int, subscription_id: ?int, ip_address?: ?string, notes?: ?string, expires_at?: ?\DateTimeImmutable} $header
      */
     public function create(array $header, OrderType $type, PlanTerms $terms, int $appliedTrialDays, Money $discount, ?object $coupon): int
     {
@@ -75,7 +83,7 @@ final class OrderService
             'coupon_id'       => $coupon ? (int) $coupon->id : null,
             'coupon_code'     => $coupon ? (string) $coupon->code : null,
             'ip_address'      => isset($header['ip_address']) ? substr((string) $header['ip_address'], 0, 45) : null,
-            'expires_at'      => $now->modify('+' . $this->settings->orderExpiryHours . ' hours')->format(DateRange::DB_FORMAT),
+            'expires_at'      => self::later($now->modify('+' . $this->settings->orderExpiryHours . ' hours'), $header['expires_at'] ?? null)->format(DateRange::DB_FORMAT),
             'notes'           => $header['notes'] ?? null,
             'created'         => $now->format(DateRange::DB_FORMAT),
             'modified'        => $now->format(DateRange::DB_FORMAT),
@@ -122,6 +130,11 @@ final class OrderService
             'coupon'   => $coupon?->code,
             'user_id'  => $header['user_id'],
         ]);
+
+        // Renewal orders are announced by RenewalService, which knows whether they will be charged automatically.
+        if ($type !== OrderType::Renewal && !$total->isZero()) {
+            $this->notifications?->orderEvent(NotificationEvent::OrderCreated, $orderId, 'order_created:' . $orderId);
+        }
 
         return $orderId;
     }

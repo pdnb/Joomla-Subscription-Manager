@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Jsm\Component\Jsm\Administrator\Service;
 
 use Jsm\Component\Jsm\Administrator\Domain\Clock;
+use Jsm\Component\Jsm\Administrator\Domain\NotificationEvent;
 use Jsm\Component\Jsm\Administrator\Domain\DateRange;
 use Jsm\Component\Jsm\Administrator\Domain\Money;
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
@@ -42,6 +43,8 @@ final class PaymentService
 {
     /** A manual payment stays open for a slip this long after its transfer/QR window closes. */
     public const SLIP_GRACE_HOURS = 24;
+    /** Instruction type of an off-session renewal charge made by RenewalService. */
+    public const INSTRUCTION_AUTOMATIC = 'automatic';
 
     /** Outcomes of approve() / applyVerification(). */
     public const FULFILLED = 'fulfilled';
@@ -67,7 +70,9 @@ final class PaymentService
         private readonly OrderFulfilmentService $fulfilment,
         private readonly GatewayRegistry|\Closure $registrySource,
         private readonly SlipStorage|\Closure $storageSource,
-        private readonly string $numberPrefix = 'JSM'
+        private readonly string $numberPrefix = 'JSM',
+        private readonly ?NotificationService $notifications = null,
+        private readonly ?SubscriptionService $subscriptions = null
     ) {
     }
 
@@ -372,6 +377,7 @@ final class PaymentService
                     'slip_sha256'  => $file['sha256'],
                     'duplicate_of' => $duplicates === [] ? null : $duplicates,
                 ], static fn ($v) => $v !== null));
+                $this->notifications?->paymentEvent(NotificationEvent::PaymentPending, $paymentId, 'payment_pending:' . $paymentId);
             });
         } catch (\Throwable $e) {
             @unlink($this->storage()->absolute($file['path']));
@@ -475,6 +481,7 @@ final class PaymentService
                 'status' => $target->value,
                 'note'   => $note,
             ]);
+            $this->notifications?->paymentEvent(NotificationEvent::PaymentRejected, $paymentId, 'payment_rejected:' . $paymentId, ['reason' => mb_substr($note, 0, 255)]);
         });
     }
 
@@ -492,7 +499,8 @@ final class PaymentService
         $payment = $this->get($paymentId);
         $gateway = $this->registry()->get((string) $payment->provider);
 
-        if ($gateway === null || $gateway->capabilities()->manualVerification) {
+        // An automatic renewal charge has no provider reference until the provider answered: nothing to ask yet.
+        if ($gateway === null || $gateway->capabilities()->manualVerification || (string) $payment->provider_reference === '') {
             return self::NONE;
         }
 
@@ -567,7 +575,17 @@ final class PaymentService
                 'charge_reference' => $reference,
             ]);
 
-            return $this->fulfil($paymentId, $actorType, $actorId);
+            $outcome = $this->fulfil($paymentId, $actorType, $actorId);
+
+            if ($outcome === self::FULFILLED && $result->savedMethodReference !== null && $this->subscriptions !== null) {
+                $order = $this->orders->get((int) $payment->order_id);
+
+                if ($order->subscription_id) {
+                    $this->subscriptions->storeSavedMethod((int) $order->subscription_id, (int) $payment->payment_method_id, $result->savedMethodReference);
+                }
+            }
+
+            return $outcome;
         });
     }
 
@@ -743,8 +761,129 @@ final class PaymentService
             $payment->provider_reference !== null ? (string) $payment->provider_reference : null,
             $returnUrl,
             $cancelUrl,
-            $email
+            $email,
+            $this->wantsSavedMethod($order)
         );
+    }
+
+    /**
+     * Creates the payment record of a merchant-initiated renewal charge. Inside the caller's transaction, which
+     * holds the subscription lock; refuses while another payment of the order is open (the member is paying).
+     *
+     * @throws StateConflictException|NotFoundException
+     */
+    public function createAutomatic(int $orderId, string $plugin): int
+    {
+        if (!$this->tx->active()) {
+            throw new \LogicException('Automatic payments are created inside a transaction');
+        }
+
+        $order = $this->lockOrderChain($orderId);
+        $this->assertPayable($order);
+
+        if ($this->awaiting($orderId) !== []) {
+            throw new StateConflictException('COM_JSM_ERROR_PAYMENT_IN_PROGRESS');
+        }
+
+        $methodId = (int) $this->db->setQuery(
+            $this->db->createQuery()->select($this->db->quoteName('id'))->from($this->db->quoteName('#__jsm_payment_methods'))
+                ->where($this->db->quoteName('plugin') . ' = :p')->bind(':p', $plugin)
+        )->loadResult();
+
+        if ($methodId === 0) {
+            throw new StateConflictException('COM_JSM_ERROR_PAYMENT_METHOD_UNAVAILABLE');
+        }
+
+        $now = $this->now();
+        $row = (object) [
+            'payment_number'    => $this->newNumber(),
+            'order_id'          => $orderId,
+            'user_id'           => (int) $order->user_id,
+            'payment_method_id' => $methodId,
+            'provider'          => $plugin,
+            'idempotency_key'   => bin2hex(random_bytes(16)),
+            'amount'            => (string) $order->total,
+            'currency'          => (string) $order->currency,
+            'status'            => PaymentStatus::Pending->value,
+            'expires_at'        => ($this->orderDeadline($order) ?? $this->clock->now()->modify('+24 hours'))->format(DateRange::DB_FORMAT),
+            'instructions'      => json_encode(['type' => self::INSTRUCTION_AUTOMATIC, 'display' => []], JSON_THROW_ON_ERROR),
+            'created'           => $now,
+            'modified'          => $now,
+        ];
+        $this->db->insertObject('#__jsm_payments', $row, 'id');
+        $paymentId = (int) $row->id;
+
+        $this->audit->record('payment.created', 'payment', $paymentId, AuditLogService::ACTOR_SYSTEM, null, null, [
+            'order_id'  => $orderId,
+            'provider'  => $plugin,
+            'amount'    => (string) $order->total,
+            'currency'  => (string) $order->currency,
+            'automatic' => true,
+        ]);
+
+        return $paymentId;
+    }
+
+    /** Records the provider's id of an automatic charge (set once; a different id is refused). */
+    public function attachProviderReference(int $paymentId, string $reference): void
+    {
+        $this->tx->run(function () use ($paymentId, $reference): void {
+            $payment = $this->lockPayment($paymentId);
+
+            if ($payment->provider_reference !== null && $payment->provider_reference !== '') {
+                if (!hash_equals((string) $payment->provider_reference, $reference)) {
+                    throw new StateConflictException('COM_JSM_ERROR_PAYMENT_REFERENCE_CONFLICT');
+                }
+
+                return;
+            }
+
+            $row = (object) ['id' => $paymentId, 'provider_reference' => mb_substr($reference, 0, 191), 'modified' => $this->now()];
+            $this->db->updateObject('#__jsm_payments', $row, 'id');
+        });
+    }
+
+    /**
+     * An automatic renewal charge whose call never got an answer has no provider reference, so the provider's
+     * events can't find it. A signed event naming its payment number links it here (only an automatic payment of
+     * that provider still without a reference); reconcile() then verifies it with the provider as usual, and a
+     * charge that arrives after JSM gave up is recorded as unapplied for refund.
+     */
+    public function linkUnansweredCharge(string $provider, string $paymentNumber, string $reference): ?object
+    {
+        $payment = $this->findByNumber($paymentNumber);
+
+        if ($payment === null || $payment->provider !== $provider || ($payment->provider_reference !== null && $payment->provider_reference !== '')
+            || self::instructionType($payment) !== self::INSTRUCTION_AUTOMATIC || $this->findByProviderReference($provider, $reference) !== null) {
+            return null;
+        }
+
+        $this->attachProviderReference((int) $payment->id, $reference);
+        $this->audit->record('payment.reference_linked', 'payment', (int) $payment->id, AuditLogService::ACTOR_PROVIDER, null, null, ['provider_reference' => $reference]);
+
+        return $this->get((int) $payment->id);
+    }
+
+    /** Closes a still-pending automatic payment after the provider refused the charge. */
+    public function failAutomatic(int $paymentId, string $reason): void
+    {
+        if ($this->get($paymentId)->status === PaymentStatus::Pending->value) {
+            $this->closeOpen($paymentId, PaymentStatus::Failed, AuditLogService::ACTOR_SYSTEM, null, $reason);
+        }
+    }
+
+    /** Checkout asks the provider to keep the payment method only for a subscription with auto-renew on. */
+    private function wantsSavedMethod(object $order): bool
+    {
+        return !empty($order->subscription_id) && $this->autoRenewOn((int) $order->subscription_id);
+    }
+
+    private function autoRenewOn(int $subscriptionId): bool
+    {
+        return $subscriptionId > 0 && $this->db->setQuery(
+            $this->db->createQuery()->select($this->db->quoteName('auto_renew_status'))->from($this->db->quoteName('#__jsm_subscriptions'))
+                ->where($this->db->quoteName('id') . ' = :id')->bind(':id', $subscriptionId, ParameterType::INTEGER)
+        )->loadResult() === 'active';
     }
 
     /** When the order stops accepting payment, if it has a deadline still ahead. */
@@ -906,7 +1045,9 @@ final class PaymentService
 
         return $gateway !== null
             ? $gateway->capabilities()->manualVerification
-            : self::instructionType($payment) !== PaymentInstruction::REDIRECT;
+            // Without its plugin, only a slip or QR payment is manual; a redirect or an off-session charge may
+            // have been paid at the provider and is never cancelled as if it were a manual payment.
+            : !\in_array(self::instructionType($payment), [PaymentInstruction::REDIRECT, self::INSTRUCTION_AUTOMATIC], true);
     }
 
     private function newNumber(): string

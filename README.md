@@ -4,7 +4,7 @@ A Joomla 6 extension package for memberships, subscription plans, billing, payme
 control. It is built on Joomla's own users, ACL, MVC, database, events, mail and Web Asset Manager, and it does
 not modify Joomla core.
 
-**Status: Phase 5 of 7 (Access control and content restriction) complete — version 1.4.0.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+**Status: Phase 6 of 7 (Renewal and notifications) complete — version 1.5.0.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
 phase plan.
 
 | Phase | Status |
@@ -14,10 +14,23 @@ phase plan.
 | 3 Subscription lifecycle and checkout | ✅ done |
 | 4 Payment architecture and providers | ✅ done |
 | 5 Access control and content restriction | ✅ done |
-| 6 Renewal and notifications | planned |
+| 6 Renewal and notifications | ✅ done |
 | 7 Reports, testing and release | planned |
 
-## What Phase 5 delivers
+## What Phase 6 delivers
+
+* **Joomla Scheduled Tasks** (new `plg_task_jsm`): expiry, grace period, renewal reminders, renewal orders,
+  automatic renewal charges, payment cleanup, e-mail sending and retries. Every routine is idempotent, locked
+  against parallel runs, logged in a task history and safe to run as often as you like.
+* **Manual and automatic renewal kept apart**: bank transfer and PromptPay members get a renewal order and
+  reminders; members who saved a card with a gateway that supports it (Stripe) are charged off-session with an
+  idempotency key, with a configurable retry schedule and a clear stop when the card can't be charged.
+* **E-mail notifications** through Joomla Mail Templates (15 events, English and Thai, editable per language),
+  sent from a queue with dedupe, back-off and history; dates in each member's own time zone.
+* **Admin Notifications and Automation pages**: delivery history with *Send again*, routine status with
+  *Run now*, and every automatic charge attempt.
+
+## What Phase 5 delivered
 
 * **One access engine** (`SubscriptionAccessService`) decides for articles, categories, menu items, modules
   and downloads, from live subscription data: expired, suspended or blocked members lose access immediately.

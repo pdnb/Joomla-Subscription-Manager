@@ -24,7 +24,7 @@ src/
     media/                          joomla.asset.json, css, js
   plg_system_jsm/                   user lifecycle (1.1.0); route guard, cache isolation, menu/module filters, feeds (1.4.0)
   plg_content_jsm/                  article restriction: preview, notice, plugin output removal (1.4.0)
-  plg_task_jsm/                     scheduled jobs (Phase 6)
+  plg_task_jsm/                     Joomla Scheduled Tasks routines (1.5.0)
   plg_jsmpayment_{bank,promptpay,gateway}/   payment adapters (1.3.0): bank transfer, PromptPay QR, hosted checkout (Stripe)
 build/build.php                     produces dist/pkg_jsm.zip
 tests/Unit, tests/Integration       PHPUnit (integration runs on real MySQL)
@@ -163,6 +163,40 @@ can only be appended; the plugin removes the `result` argument instead), `AfterC
 `PageCache\IsExcludedEvent`, `SiteMenu` item `access` filtering, router `PROCESS_BEFORE` build rules, and
 `AbstractWebApplication::allowCache()`.
 
+## Phase 6 automation layer
+
+```
+Joomla scheduler ─ plg_task_jsm (TASKS_MAP, onExecuteTask) ─┐
+Admin "Run now" ─ AutomationController ─────────────────────┼─ AutomationService::run(routine, batch, trigger)
+                                                            │     └ TaskRunner: GET_LOCK, #__jsm_task_runs, audit
+                                                            ├─ SubscriptionService::processLifecycle (expire | grace)
+                                                            ├─ RenewalService: sendReminders, issueOrders, chargeDue
+                                                            ├─ PaymentService / OrderService::expireDue (cleanup)
+                                                            └─ NotificationService: send, retryFailed
+```
+
+* **Idempotency.** Routines select only due rows and re-check them under a row lock; every state change is
+  guarded by its current state. Notifications carry a UNIQUE dedupe key derived from the event
+  (`grace_started:<sub>:<end date>`, `renewal_reminder:<sub>:<end>:<days>`…). Charge attempts are unique per
+  (subscription, period end, attempt number) and send a deterministic provider idempotency key.
+* **Concurrency.** `TaskRunner` takes `GET_LOCK('jsm.<routine>', 0)`; a second run of the same routine is
+  recorded as *skipped*. Notification sending claims rows with a conditional UPDATE (`status` and
+  `locked_until`), so two senders never send one e-mail, and a sender that died releases its rows after 15
+  minutes.
+* **Time.** All stored times are UTC and come from the injected `Clock`; nothing depends on the PHP default
+  time zone or on page views. E-mails format dates in the recipient's Joomla time zone (user parameter, else
+  site time zone) with the offset shown.
+* **Renewal modes.** `RenewalService::renewalMode()` is *automatic* only when auto-renew is active, a saved
+  method reference and payment method exist, the method is published, and its gateway implements
+  `RecurringGatewayInterface` with `capabilities()->recurring`. Everything else is *manual*.
+* **Automatic charge.** The attempt row and a pending payment (`instructions.type = automatic`) are created in
+  one transaction; the provider is called outside it; the answer is applied through the same
+  `applyVerification()` path as every other provider payment. No answer → asked again with the same key for
+  20 hours (also when the plugin is disabled meanwhile), then a retryable failure.
+* **Outbox.** `NotificationService` inserts the queue row inside the business transaction, resolving the
+  recipient's address, language and time zone and all tags at that moment; `JoomlaMailSender` later renders
+  the com_mails template in that language (falling back to the site language) with all tags escaped for HTML.
+
 ## ACL actions (`access.xml`)
 
 Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscription.manage`, `jsm.member.manage`,
@@ -177,5 +211,5 @@ Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscriptio
 | 3 ✅ | Subscription service and state transitions, orders with price snapshots, checkout, coupons, one-time billing, manual renewal, recurring renewal-order workflow, grace period, cancellation, plan changes; admin subscriptions/orders/coupons; member checkout, orders and actions |
 | 4 ✅ | `PaymentGatewayInterface`, bank / PromptPay / gateway (Stripe Checkout) plugins, verified callbacks, signed webhooks with replay protection and idempotency, slip storage, refunds, admin payments / methods / webhook events, member payment pages |
 | 5 ✅ | `SubscriptionAccessService`, access rules for articles, categories, menu items and modules, content plugin, system route guard, protected downloads with private storage and logs, cache isolation |
-| 6 | Renewal orders, task plugin, notifications via com_mails |
+| 6 ✅ | Task plugin with 8 routines, task runner and history, manual vs automatic renewal, off-session charging with retry policy, notification queue with com_mails templates, admin Notifications and Automation |
 | 7 | Reports, CSV, full test pass, docs, release ZIP |

@@ -85,6 +85,20 @@ have a **Download** button; others show which plans include them. Some files can
 number of times; the page shows how many downloads you have left. Download links work only for you, while
 you are logged in.
 
+## Renewal and e-mails
+
+* **Automatic renewal** is available when you pay by card through the online gateway with *auto-renew* on.
+  The gateway keeps your card; the site keeps only a reference to it. You get a reminder before each renewal
+  with the amount, and the card is charged about a day before your end date. If the charge is declined you
+  get an e-mail and it is tried again; if it can't be charged (for example the card expired or your bank wants
+  you to confirm), automatic renewal stops and you are asked to pay the renewal order yourself.
+  Turning auto-renew off in *My Membership* stops future charges and removes the saved reference.
+* **Manual renewal** (bank transfer, PromptPay, or auto-renew off): you get reminders before the end date, and
+  with auto-renew on a renewal order is prepared for you. Pay it before your grace period ends to keep access.
+* Other e-mails tell you when an order is placed, a payment is received, confirmed or rejected, your
+  subscription starts, is renewed, enters its grace period, expires or is cancelled. Dates are shown in the
+  time zone and language of your account (set in your Joomla profile).
+
 ## Billing profile
 
 **Billing Profile** (login required) holds the details printed on your invoices: phone, company, tax ID,

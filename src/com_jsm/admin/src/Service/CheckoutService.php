@@ -45,7 +45,8 @@ final class CheckoutService
         private readonly CouponService $coupons,
         private readonly OrderService $orders,
         private readonly SubscriptionService $subscriptions,
-        private readonly OrderFulfilmentService $fulfilment
+        private readonly OrderFulfilmentService $fulfilment,
+        private readonly int $defaultGraceDays = 3
     ) {
     }
 
@@ -342,7 +343,15 @@ final class CheckoutService
         }
 
         $orderId = $this->orders->create(
-            ['user_id' => (int) $sub->user_id, 'member_id' => (int) $sub->member_id, 'subscription_id' => (int) $sub->id, 'ip_address' => $ip],
+            [
+                'user_id'         => (int) $sub->user_id,
+                'member_id'       => (int) $sub->member_id,
+                'subscription_id' => (int) $sub->id,
+                'ip_address'      => $ip,
+                // Payable until access would end (grace included), not only order_expiry_hours: an order issued
+                // days before the period ends must not expire and be re-issued before the member can pay it.
+                'expires_at'      => $this->renewalDeadline($sub, $plan),
+            ],
             $type,
             $terms,
             0,
@@ -353,6 +362,21 @@ final class CheckoutService
         $this->fulfilIfFree($orderId);
 
         return $orderId;
+    }
+
+    private function renewalDeadline(object $sub, object $plan): ?\DateTimeImmutable
+    {
+        if ($sub->status === 'grace' && $sub->grace_end) {
+            return new \DateTimeImmutable((string) $sub->grace_end, new \DateTimeZone('UTC'));
+        }
+
+        if (!$sub->end_date || $sub->status !== 'active') {
+            return null;
+        }
+
+        $graceDays = $plan->grace_days === null ? $this->defaultGraceDays : (int) $plan->grace_days;
+
+        return (new \DateTimeImmutable((string) $sub->end_date, new \DateTimeZone('UTC')))->modify('+' . $graceDays . ' days');
     }
 
     private function fulfilIfFree(int $orderId): void

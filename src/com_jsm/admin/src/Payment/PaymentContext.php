@@ -26,7 +26,9 @@ final class PaymentContext
         public readonly ?string $providerReference = null,
         public readonly ?string $returnUrl = null,
         public readonly ?string $cancelUrl = null,
-        public readonly ?string $payerEmail = null
+        public readonly ?string $payerEmail = null,
+        /** Ask the provider to keep the payment method for automatic renewal (only when the member chose auto-renew). */
+        public readonly bool $saveForRenewal = false
     ) {
     }
 }

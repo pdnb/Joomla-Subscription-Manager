@@ -1,4 +1,4 @@
-# Payment Integration (v1.3.0)
+# Payment Integration (v1.5.0)
 
 JSM takes payments through independent Joomla plugins in the `jsmpayment` group. The component never trusts
 the browser about money: amounts come from the order, and a payment becomes *succeeded* only after a payment
@@ -11,9 +11,10 @@ answer matches the payment exactly (provider methods).
 | `plg_jsmpayment_promptpay` | PromptPay QR (EMVCo) + slip upload | Payment officer (manual verification mode) | Recorded by an administrator | — |
 | `plg_jsmpayment_gateway` | Hosted checkout (Stripe Checkout adapter) | Provider, verified by API | Through the provider API | Signed |
 
-None of the methods supports recurring debit, so subscriptions renew through JSM's manual-renewal workflow:
-a renewal order is issued before the period ends and the member pays it like any other order. JSM never
-receives, stores or forwards card data. Payers enter card details on the provider's hosted page.
+Bank transfer and PromptPay renew through JSM's **manual renewal** workflow: a renewal order is issued before
+the period ends and the member pays it like any other order. From 1.5.0 the payment gateway can also renew
+**automatically** by charging a payment method the member saved at checkout (see *Automatic renewal* below).
+JSM never receives, stores or forwards card data. Payers enter card details on the provider's hosted page.
 
 ## After installing
 
@@ -99,14 +100,16 @@ setting, and an unknown provider yields an adapter that reports itself unconfigu
 
 ### External setup in the Stripe Dashboard
 
-1. **API key.** Create a restricted key (`rk_…`) with write access to Checkout Sessions and Refunds, or use
-   the secret key (`sk_…`). Test mode needs a `*_test_*` key and live mode a `*_live_*` key; JSM refuses a
+1. **API key.** Create a restricted key (`rk_…`) with write access to Checkout Sessions and Refunds (and to
+   PaymentIntents when you save payment methods for automatic renewal), or use the secret key (`sk_…`). Test mode needs a `*_test_*` key and live mode a `*_live_*` key; JSM refuses a
    key that does not match the selected mode.
 2. **Webhook endpoint.** Add an endpoint with the URL shown on *Payment Methods*:
    `https://<your-site>/index.php?option=com_jsm&task=webhook.receive&provider=gateway`.
    Select these events:
    `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
-   `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.updated`, `refund.failed`.
+   `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.updated`, `refund.failed`,
+   and for automatic renewal also `payment_intent.succeeded`, `payment_intent.payment_failed`,
+   `payment_intent.processing`, `payment_intent.canceled`.
    Copy the endpoint's signing secret (`whsec_…`) into the plugin.
 3. **Payment methods.** Enable them in the Dashboard. Optionally restrict them in the plugin
    (*Allowed payment method types*, e.g. `card,promptpay`), which is sent as `allowed_payment_method_types`.
@@ -134,6 +137,41 @@ setting, and an unknown provider yields an adapter that reports itself unconfigu
 * **Refund.** `POST /v1/refunds` with the PaymentIntent, the amount in minor units, `reason=requested_by_customer`,
   metadata and an `Idempotency-Key` header. The refund stays *pending* until Stripe reports it succeeded,
   either in the API response or later through `refund.updated`.
+
+### Automatic renewal (saved payment methods)
+
+Turn on **Save payment methods for automatic renewal** in the plugin (off by default). Then:
+
+* **Checkout.** Only for an order whose subscription has auto-renew on, the session is created with
+  `payment_intent_data[setup_future_usage]=off_session` and `customer_creation=always`, so Stripe keeps the
+  card for later charges and shows the payer the matching notice. Other orders are unchanged.
+* **Saving.** When the payment is verified as paid, JSM reads the session with `expand[]=payment_intent` and
+  stores `customer|payment_method` ids (`cus_…|pm_…`) on the subscription. Nothing else about the card is
+  stored. The reference is deleted when auto-renew is turned off or stops.
+* **Charging.** Ahead of the end date the *Process automatic renewal charges* scheduled task creates a renewal
+  order and a payment, then calls `POST /v1/payment_intents` with the amount, currency, customer,
+  payment_method, `off_session=true`, `confirm=true`, metadata (payment and order numbers) and an
+  `Idempotency-Key` of `jsm-renew-<subscription>-<period end>-<attempt>`. A `succeeded` answer is verified like
+  any provider payment and renews the subscription; `processing` is checked again by later runs and by the
+  `payment_intent.*` webhooks.
+* **Declines.** A `card_error` is a decline. Codes that can't succeed later (`expired_card`, `lost_card`,
+  `stolen_card`, `incorrect_number`, `fraudulent`, …) and `authentication_required` (the bank wants the
+  member present, e.g. 3-D Secure) stop automatic renewal at once; other declines are retried on the
+  *Automatic charge retry schedule*. Any other error (network, rate limit, Stripe outage) has an unknown
+  outcome: the call is repeated with the same idempotency key for up to 20 hours, after which it counts as a
+  failed attempt.
+* **Unanswered charges.** Stripe keeps idempotency keys for at least 24 hours, so repeating the call within 20
+  hours returns the original result instead of charging again. A `payment_intent.*` webhook can also settle
+  the charge meanwhile: it carries the payment number in the intent's metadata, which JSM uses to link the
+  intent to its automatic payment that has no reference yet (audited as `payment.reference_linked`) before
+  verifying it with Stripe as usual.
+* **Residual risk.** If Stripe accepted a charge but neither the API answer nor a webhook reached JSM within
+  those 20 hours, the attempt is counted as failed and the member may pay the renewal order another way. When
+  the charge's webhook arrives later (Stripe retries deliveries for days), it is linked as above and recorded
+  as an *unapplied* charge audited for refund (`payment.late_success`); the closed payment is not reopened.
+  Watch *Webhook Events* for failed deliveries and *Automation → Automatic charge attempts* for *Needs review*.
+
+Members who pay by bank transfer or PromptPay, or who turn auto-renew off, always renew manually.
 
 ## Webhook security
 
@@ -168,7 +206,8 @@ audited.
 ## Adding a provider
 
 Create a plugin in the `jsmpayment` group that subscribes to `onJsmPaymentGateways` and adds an object
-implementing `PaymentGatewayInterface` (see API_DOCUMENTATION.md). Follow the provider's official
+implementing `PaymentGatewayInterface` (see API_DOCUMENTATION.md). To offer automatic renewal, implement
+`RecurringGatewayInterface` as well and report `recurring` in `GatewayCapabilities` only when it is configured. Follow the provider's official
 documentation for endpoints and signatures. If the provider cannot confirm payments, report
 `manualVerification` in `GatewayCapabilities` and return `VerificationResult::manual()`. Add a row to
 `#__jsm_payment_methods` with the plugin's element name.

@@ -10,9 +10,11 @@ declare(strict_types=1);
 namespace Jsm\Component\Jsm\Administrator\Service;
 
 use Jsm\Component\Jsm\Administrator\Domain\Clock;
+use Jsm\Component\Jsm\Administrator\Domain\NotificationEvent;
 use Jsm\Component\Jsm\Administrator\Domain\Money;
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
 use Jsm\Component\Jsm\Administrator\Domain\OrderStatus;
+use Jsm\Component\Jsm\Administrator\Domain\OrderType;
 use Jsm\Component\Jsm\Administrator\Domain\PaymentStatus;
 use Jsm\Component\Jsm\Administrator\Domain\StateConflictException;
 use Joomla\Database\DatabaseInterface;
@@ -41,7 +43,8 @@ final class OrderFulfilmentService
         private readonly AuditLogService $audit,
         private readonly TransactionRunner $tx,
         private readonly OrderService $orders,
-        private readonly SubscriptionService $subscriptions
+        private readonly SubscriptionService $subscriptions,
+        private readonly ?NotificationService $notifications = null
     ) {
     }
 
@@ -157,6 +160,14 @@ final class OrderFulfilmentService
             'total'      => (string) $order->total,
             'currency'   => (string) $order->currency,
         ]);
+
+        if ($paymentId !== null) {
+            $this->notifications?->paymentEvent(NotificationEvent::PaymentConfirmed, $paymentId, 'payment_confirmed:' . $paymentId);
+        }
+
+        if ($order->order_type === OrderType::New->value && $order->subscription_id) {
+            $this->notifications?->adminSubscriptionEvent((int) $order->id);
+        }
     }
 
     /** Audits a payment that cannot be applied (committed with the transaction) and returns the outcome. */

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fields name="params">
+		<fieldset name="task_params">
+			<field
+				name="batch_size"
+				type="number"
+				label="PLG_TASK_JSM_BATCH_SIZE_LABEL"
+				description="PLG_TASK_JSM_BATCH_SIZE_DESC"
+				min="0"
+				max="5000"
+				step="1"
+				default="0"
+				filter="integer"
+				validate="number"
+			/>
+		</fieldset>
+	</fields>
+</form>

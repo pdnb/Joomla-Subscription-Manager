@@ -23,7 +23,9 @@ final class VerificationResult
         public readonly ?string $clientReference = null,
         public readonly array $providerResponse = [],
         public readonly ?string $failureReason = null,
-        public readonly ?string $redirectUrl = null
+        public readonly ?string $redirectUrl = null,
+        /** Provider reference of a payment method saved for automatic renewal (never card data). */
+        public readonly ?string $savedMethodReference = null
     ) {
     }
 

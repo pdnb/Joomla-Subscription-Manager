@@ -158,6 +158,7 @@ $users  = ['mgr' => 'Manager', 'adm' => 'Administrator', 'su' => 'Super Users', 
 $ids    = [];
 
 echo "JSM live ACL test on {$url} (run {$suffix})\n";
+$liveStarted = gmdate('Y-m-d H:i:s');
 step('Fixtures');
 
 foreach ($users as $key => $group) {
@@ -451,6 +452,50 @@ try {
     $history = $reg->request('index.php?option=com_jsm&view=payments');
     check($history['status'] === 200 && str_contains($history['body'], (string) $pay['payment_number']), 'payment appears in the member payment history');
     @unlink($png);
+
+    // -------------------------------------------------------------------------------------------------
+    step('Renewal and notifications (Phase 6)');
+    // Nothing here sends e-mail: the queue is only inspected, and the routine run from the form is the grace check.
+    $regEmail = (string) $one("SELECT email FROM {$p}users WHERE id = {$ids['reg']}");
+    $events   = array_column($db->query("SELECT event FROM {$p}jsm_notifications WHERE user_id = {$ids['reg']} ORDER BY id")->fetch_all(), 0);
+    check(array_intersect(['payment_pending', 'payment_confirmed', 'subscription_activated'], $events) === ['payment_pending', 'payment_confirmed', 'subscription_activated'], 'slip, approval and activation queued member notifications', implode(',', $events));
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_notifications WHERE user_id = {$ids['reg']} AND (recipient <> '" . $db->real_escape_string($regEmail) . "' OR status <> 'queued')") === 0, 'queued for the member address, nothing sent during the request');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_notifications WHERE event = 'subscription_activated' AND related_type = 'subscription' AND related_id = " . (int) $payOrder['subscription_id']) === 1, 'second approval queued no duplicate activation e-mail');
+
+    $notes = $su->request('administrator/index.php?option=com_jsm&view=notifications&filter[search]=' . urlencode($regEmail));
+    check($notes['status'] === 200 && str_contains($notes['body'], htmlspecialchars($regEmail)) && str_contains($notes['body'], 'view=templates'), 'notification history lists the member e-mails and links to Mail Templates');
+    $noteId = (int) $one("SELECT id FROM {$p}jsm_notifications WHERE user_id = {$ids['reg']} AND event = 'payment_pending'");
+    $db->query("UPDATE {$p}jsm_notifications SET status = 'abandoned', attempts = 5, last_error = 'live test' WHERE id = {$noteId}");
+
+    $mgrNotes = $mgr->request('administrator/index.php?option=com_jsm&view=notifications');
+    check($mgrNotes['status'] === 200 && !str_contains($mgrNotes['body'], 'notification.requeue'), 'administrator without Manage Subscriptions sees the history without the send-again action');
+    $mgr->request('administrator/index.php?option=com_jsm', ['task' => 'notification.requeue', 'id' => $noteId, Browser::token($mgrNotes['body']) => 1]);
+    check($one("SELECT status FROM {$p}jsm_notifications WHERE id = {$noteId}") === 'abandoned', 'forged send-again denied');
+    $su->request('administrator/index.php?option=com_jsm', ['task' => 'notification.requeue', 'id' => $noteId]);
+    check($one("SELECT status FROM {$p}jsm_notifications WHERE id = {$noteId}") === 'abandoned', 'send-again without a CSRF token rejected');
+    $notes = $su->request('administrator/index.php?option=com_jsm&view=notifications');
+    check(str_contains($notes['body'], 'requeue-' . $noteId), 'super user is offered send-again for the abandoned e-mail');
+    $su->request('administrator/index.php?option=com_jsm', ['task' => 'notification.requeue', 'id' => $noteId, Browser::token($notes['body']) => 1]);
+    $note = $row("SELECT status, attempts FROM {$p}jsm_notifications WHERE id = {$noteId}");
+    check($note['status'] === 'queued' && (int) $note['attempts'] === 0, 'send-again queues it with fresh attempts');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'notification.requeue' AND entity_id = {$noteId} AND actor_id = {$ids['su']}") === 1, 'send-again audited');
+    $db->query("UPDATE {$p}jsm_notifications SET status = 'skipped' WHERE user_id = {$ids['reg']}"); // keep them away from any scheduler run
+
+    $runsBefore = (int) $one("SELECT COUNT(*) FROM {$p}jsm_task_runs WHERE trigger_source = 'admin'");
+    $mgrAuto    = $mgr->request('administrator/index.php?option=com_jsm&view=automation');
+    check($mgrAuto['status'] === 200 && !str_contains($mgrAuto['body'], 'automation.run') && str_contains($mgrAuto['body'], 'jsm.renewals.charge'), 'automation page lists the routines; no run buttons without Manage Subscriptions');
+    $mgr->request('administrator/index.php?option=com_jsm', ['task' => 'automation.run', 'routine' => 'jsm.subscriptions.grace', Browser::token($mgrAuto['body']) => 1]);
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_task_runs WHERE trigger_source = 'admin'") === $runsBefore, 'forged routine run denied');
+    $auto = $su->request('administrator/index.php?option=com_jsm&view=automation');
+    check($auto['status'] === 200 && substr_count($auto['body'], 'task=automation.run') === 8, 'super user can run each of the 8 routines');
+    $su->request('administrator/index.php?option=com_jsm', ['task' => 'automation.run', 'routine' => 'jsm.unknown', Browser::token($auto['body']) => 1]);
+    $su->request('administrator/index.php?option=com_jsm', ['task' => 'automation.run', 'routine' => 'jsm.subscriptions.grace', Browser::token($auto['body']) => 1]);
+    $run = $row("SELECT routine, status, trigger_source FROM {$p}jsm_task_runs WHERE trigger_source = 'admin' ORDER BY id DESC LIMIT 1");
+    check($run !== null && [$run['routine'], $run['status']] === ['jsm.subscriptions.grace', 'ok'] && (int) $one("SELECT COUNT(*) FROM {$p}jsm_task_runs WHERE trigger_source = 'admin'") === $runsBefore + 1, 'routine run from the admin page recorded; unknown routine refused');
+    $auto = $su->request('administrator/index.php?option=com_jsm&view=automation');
+    check(str_contains($auto['body'], 'com_scheduler'), 'automation page links to Joomla Scheduled Tasks');
+    $subView = $su->request('administrator/index.php?option=com_jsm&view=subscription&id=' . (int) $payOrder['subscription_id']);
+    check($subView['status'] === 200 && str_contains($subView['body'], htmlspecialchars($regEmail)), 'subscription page shows its notifications');
 
     // -------------------------------------------------------------------------------------------------
     step('Access control: fixtures (articles, category, menu item, module)');
@@ -796,6 +841,12 @@ try {
         @unlink(dirname($site) . '/jsm_private/' . $slipPath);
     }
 
+    $db->query("DELETE FROM {$p}jsm_notifications WHERE user_id IN ({$idList})
+        OR (related_type = 'subscription' AND related_id IN (SELECT id FROM {$p}jsm_subscriptions WHERE user_id IN ({$idList})))
+        OR (related_type = 'order' AND related_id IN (SELECT id FROM {$p}jsm_orders WHERE user_id IN ({$idList})))
+        OR (related_type = 'payment' AND related_id IN (SELECT id FROM {$p}jsm_payments WHERE user_id IN ({$idList})))");
+    $db->query("DELETE FROM {$p}jsm_audit_logs WHERE action = 'notification.requeue' AND actor_id IN ({$idList})");
+    $db->query("DELETE FROM {$p}jsm_task_runs WHERE trigger_source = 'admin' AND routine = 'jsm.subscriptions.grace' AND started >= '" . $liveStarted . "'");
     $db->query("DELETE t FROM {$p}jsm_transactions t JOIN {$p}jsm_payments y ON y.id = t.payment_id WHERE y.user_id IN ({$idList})");
     $db->query("DELETE FROM {$p}jsm_audit_logs WHERE entity_type = 'payment' AND entity_id IN (SELECT id FROM {$p}jsm_payments WHERE user_id IN ({$idList}))");
     $db->query("DELETE FROM {$p}jsm_payments WHERE user_id IN ({$idList})");

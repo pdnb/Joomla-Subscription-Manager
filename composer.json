@@ -18,6 +18,7 @@
             "Jsm\\Component\\Jsm\\Site\\": "src/com_jsm/site/src/",
             "Jsm\\Plugin\\System\\Jsm\\": "src/plg_system_jsm/src/",
             "Jsm\\Plugin\\Content\\Jsm\\": "src/plg_content_jsm/src/",
+            "Jsm\\Plugin\\Task\\Jsm\\": "src/plg_task_jsm/src/",
             "Jsm\\Plugin\\JsmPayment\\Bank\\": "src/plg_jsmpayment_bank/src/",
             "Jsm\\Plugin\\JsmPayment\\PromptPay\\": "src/plg_jsmpayment_promptpay/src/",
             "Jsm\\Plugin\\JsmPayment\\Gateway\\": "src/plg_jsmpayment_gateway/src/"

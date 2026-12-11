@@ -1,4 +1,4 @@
-# Database Schema (v1.4.0)
+# Database Schema (v1.5.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -23,9 +23,24 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 | 15 | `#__jsm_downloads` | Protected files (1.4.0): title, public `file_token`, private `stored_path`, original name, MIME type, size, SHA-256, per-member `download_limit` | UNIQUE file_token; plans in `#__jsm_plan_access` (type `download`) |
 | 16 | `#__jsm_download_logs` | Every download attempt (1.4.0): user, status `served`/`denied`/`limit`, reason, IP, user agent | FK download RESTRICT |
 | 17 | `#__jsm_invoices` | Issued invoices with a billing snapshot | UNIQUE invoice_number, (order, payment) |
-| 18 | `#__jsm_notifications` | Outgoing mail queue with retry | UNIQUE dedupe_key |
+| 18 | `#__jsm_notifications` | Outgoing mail queue and history (1.5.0: claim lock, related-record index): event, template, language, recipient, tags (JSON), status, attempts, next attempt, last error | UNIQUE dedupe_key; `idx_related (related_type, related_id)` |
 | 19 | `#__jsm_webhook_events` | Raw provider events for replay protection and audit | UNIQUE (provider, event_id) |
 | 20 | `#__jsm_audit_logs` | Append-only audit trail (secrets redacted) | Indexed by entity, action and created |
+| 21 | `#__jsm_charge_attempts` | Automatic renewal charges (1.5.0): subscription, period end, attempt number, order, payment, provider, idempotency key, status, retryable, error code, provider reference and reduced response | UNIQUE (subscription, period_end, attempt_no), UNIQUE idempotency_key; FK subscription, order, payment RESTRICT |
+| 22 | `#__jsm_task_runs` | Scheduled routine history (1.5.0): routine, trigger (`scheduler`, `cli`, `admin`), status (`running`, `ok`, `failed`, `skipped`), summary counts (JSON), error, start and finish; pruned after 90 days | `idx_routine_started` |
+
+### 1.5.0 additions
+
+* `#__jsm_charge_attempts` and `#__jsm_task_runs` (above); 25 foreign keys in total.
+* `#__jsm_notifications.locked_until` (a sender's claim; expired claims are taken over) and `modified`;
+  `status` values `queued`, `sending`, `sent`, `failed`, `abandoned`, `skipped`. Dedupe keys are built from the
+  event and the state that caused it, e.g. `payment_confirmed:<payment id>`,
+  `renewal_reminder:<sub>:<end date>:<days>`.
+* `#__jsm_charge_attempts.status` values: `pending` (called, no answer yet), `processing`, `succeeded`,
+  `failed`, `requires_action`, `error`, `cancelled` (withdrawn before the call). The payment created for an
+  attempt has `instructions.type = automatic`.
+* `#__mail_templates` rows for `com_jsm.*` (15, language `''`) are registered on install and update and
+  removed on uninstall; JSM data tables are kept as before.
 
 ### 1.4.0 additions
 
@@ -61,10 +76,12 @@ Recognised revenue = `SUM(amount - refunded_amount)` over `#__jsm_payments` whos
 | 1.1.0 | `1.1.0.sql` | `ALTER TABLE #__jsm_plans ADD INDEX idx_catalog (state, access, language, ordering)` for the public plan listing |
 | 1.2.0 | `1.2.0.sql` | `#__jsm_subscriptions.pending_plan_id` with `idx_pending_plan` and FK `fk_jsm_subscriptions_pending_plan` → plans (RESTRICT); 21 foreign keys in total |
 | 1.3.0 | `1.3.0.sql` | `#__jsm_payments.instructions`; `#__jsm_transactions.idempotency_key` (UNIQUE `idx_idempotency`), `note`, `modified`; seeds the `bank`, `promptpay` and `gateway` payment methods (`INSERT IGNORE`) |
+| 1.4.0 | `1.4.0.sql` | `#__jsm_downloads`, `#__jsm_download_logs` |
+| 1.5.0 | `1.5.0.sql` | `#__jsm_notifications.locked_until`, `modified`, `idx_related`; `#__jsm_charge_attempts`; `#__jsm_task_runs` |
 
 Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
-idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables. Phase 5 will add the
-protected-download tables this way.
+idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables; new
+tables use `CREATE TABLE IF NOT EXISTS` in the install SQL.
 
 ### Order and coupon values
 

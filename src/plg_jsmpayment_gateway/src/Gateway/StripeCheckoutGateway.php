@@ -17,7 +17,11 @@ use Jsm\Component\Jsm\Administrator\Payment\PaymentContext;
 use Jsm\Component\Jsm\Administrator\Payment\PaymentGatewayInterface;
 use Jsm\Component\Jsm\Administrator\Payment\PaymentInstruction;
 use Jsm\Component\Jsm\Administrator\Payment\RefundRequest;
+use Jsm\Component\Jsm\Administrator\Payment\ChargeResult;
+use Jsm\Component\Jsm\Administrator\Payment\ChargeStatus;
+use Jsm\Component\Jsm\Administrator\Payment\RecurringGatewayInterface;
 use Jsm\Component\Jsm\Administrator\Payment\RefundResult;
+use Jsm\Component\Jsm\Administrator\Payment\SavedMethodCharge;
 use Jsm\Component\Jsm\Administrator\Payment\VerificationOutcome;
 use Jsm\Component\Jsm\Administrator\Payment\VerificationResult;
 use Jsm\Component\Jsm\Administrator\Payment\WebhookEvent;
@@ -32,13 +36,23 @@ use Jsm\Component\Jsm\Administrator\Payment\WebhookRequest;
  * - GET /v1/checkout/sessions/{id}: status open|complete|expired, payment_status paid|unpaid|no_payment_required,
  *   amount_total (smallest unit), currency (lower case), client_reference_id, payment_intent, livemode.
  * - POST /v1/refunds with payment_intent and amount; refund status pending|requires_action|succeeded|failed|canceled.
+ * - Saving for automatic renewal (option "Save payment methods"): the session also gets
+ *   payment_intent_data[setup_future_usage]=off_session and customer_creation=always; after payment the session
+ *   (GET with expand[]=payment_intent) gives `customer` and payment_intent.payment_method. JSM stores only
+ *   "<customer id>|<payment method id>".
+ * - Renewal charge: POST /v1/payment_intents with amount, currency, customer, payment_method, off_session=true,
+ *   confirm=true, metadata and an Idempotency-Key (Stripe replays the first answer for a repeated key). Status
+ *   succeeded|processing|requires_action|…; a decline is HTTP 4xx with error.type=card_error, error.code
+ *   (card_declined, authentication_required, …), error.decline_code and error.payment_intent.
+ * - GET /v1/payment_intents/{id} verifies renewal charges; webhooks payment_intent.succeeded / payment_failed /
+ *   processing / canceled trigger that check.
  * - Webhooks: "Stripe-Signature: t=...,v1=..." where v1 = hex HMAC-SHA256(endpoint secret, t + "." + raw body);
  *   any v1 may match (secret rolling), v0 is ignored, and the timestamp must be within 5 minutes.
  *
  * Card data never touches this site: the payer enters it on Stripe's page. Only the session id, PaymentIntent
  * id and sanitised status fields are stored.
  */
-final class StripeCheckoutGateway implements PaymentGatewayInterface
+final class StripeCheckoutGateway implements PaymentGatewayInterface, RecurringGatewayInterface
 {
     public const API = 'https://api.stripe.com/v1';
 
@@ -56,6 +70,22 @@ final class StripeCheckoutGateway implements PaymentGatewayInterface
         'checkout.session.async_payment_succeeded',
         'checkout.session.async_payment_failed',
         'checkout.session.expired',
+        'payment_intent.succeeded',
+        'payment_intent.payment_failed',
+        'payment_intent.processing',
+        'payment_intent.canceled',
+    ];
+
+    /**
+     * Decline codes after which retrying the same card cannot help (docs.stripe.com/declines/codes: the card is
+     * expired, lost, stolen, closed, unsupported or flagged). Other declines (insufficient_funds, generic_decline,
+     * do_not_honor, processing_error, issuer_not_available, …) are retried on the configured schedule.
+     */
+    private const PERMANENT_CODES = [
+        'expired_card', 'incorrect_number', 'invalid_number', 'invalid_account', 'lost_card', 'stolen_card', 'pickup_card',
+        'restricted_card', 'fraudulent', 'merchant_blacklist', 'card_not_supported', 'currency_not_supported',
+        'new_account_information_available', 'revocation_of_all_authorizations', 'revocation_of_authorization',
+        'stop_payment_order', 'transaction_not_allowed', 'security_violation', 'authentication_required',
     ];
 
     /** @param array<string, mixed> $params plugin parameters */
@@ -70,7 +100,7 @@ final class StripeCheckoutGateway implements PaymentGatewayInterface
 
     public function capabilities(): GatewayCapabilities
     {
-        return new GatewayCapabilities(false, true, false, true, false, $this->currencies());
+        return new GatewayCapabilities(false, true, $this->savesMethods(), true, false, $this->currencies());
     }
 
     public function configurationErrors(): array
@@ -128,6 +158,11 @@ final class StripeCheckoutGateway implements PaymentGatewayInterface
             'expires_at'          => $expires->getTimestamp(),
         ];
 
+        if ($payment->saveForRenewal && $this->savesMethods()) {
+            $fields['payment_intent_data']['setup_future_usage'] = 'off_session';
+            $fields['customer_creation']                         = 'always';
+        }
+
         if ($payment->payerEmail !== null && filter_var($payment->payerEmail, FILTER_VALIDATE_EMAIL)) {
             $fields['customer_email'] = $payment->payerEmail;
         }
@@ -164,12 +199,21 @@ final class StripeCheckoutGateway implements PaymentGatewayInterface
 
         $id = (string) $payment->providerReference;
 
+        if (preg_match('/^pi_[A-Za-z0-9_]+$/', $id)) {
+            return $this->verifyIntent($id);
+        }
+
         if (!preg_match('/^cs_[A-Za-z0-9_]+$/', $id)) {
             throw new GatewayException('Payment has no Checkout Session id');
         }
 
-        $session = $this->call('GET', '/checkout/sessions/' . $id);
+        $session = $this->call('GET', '/checkout/sessions/' . $id . ($this->savesMethods() ? '?expand%5B%5D=payment_intent' : ''));
         $this->assertMode($session);
+        $expanded = \is_array($session['payment_intent'] ?? null) ? $session['payment_intent'] : null;
+
+        if ($expanded !== null) {
+            $session['payment_intent'] = \is_string($expanded['id'] ?? null) ? $expanded['id'] : null;
+        }
 
         $status        = (string) ($session['status'] ?? '');
         $paymentStatus = (string) ($session['payment_status'] ?? '');
@@ -193,8 +237,143 @@ final class StripeCheckoutGateway implements PaymentGatewayInterface
             \is_string($session['client_reference_id'] ?? null) ? $session['client_reference_id'] : null,
             self::summary($session),
             $outcome === VerificationOutcome::Failed ? 'Stripe reported no payment required' : null,
-            $status === 'open' && \is_string($session['url'] ?? null) ? $session['url'] : null
+            $status === 'open' && \is_string($session['url'] ?? null) ? $session['url'] : null,
+            $outcome === VerificationOutcome::Paid ? self::savedReference($session['customer'] ?? null, $expanded['payment_method'] ?? null) : null
         );
+    }
+
+    public function chargeSaved(SavedMethodCharge $charge): ChargeResult
+    {
+        $this->assertConfigured();
+
+        if (!$this->savesMethods()) {
+            throw new GatewayException('Saving payment methods is not enabled');
+        }
+
+        $parts = explode('|', $charge->savedMethodReference);
+
+        if (\count($parts) !== 2 || self::savedReference($parts[0], $parts[1]) === null) {
+            return new ChargeResult(ChargeStatus::Failed, null, null, null, false, 'invalid_saved_method', 'Stored payment method reference is invalid');
+        }
+
+        $response = $this->request('POST', '/payment_intents', [
+            'amount'         => $charge->amount->minor,
+            'currency'       => strtolower($charge->amount->currency),
+            'customer'       => $parts[0],
+            'payment_method' => $parts[1],
+            'off_session'    => 'true',
+            'confirm'        => 'true',
+            'description'    => mb_substr($charge->description, 0, 250),
+            'metadata'       => ['payment_number' => $charge->paymentNumber, 'order_number' => $charge->orderNumber, 'jsm_renewal' => '1'],
+        ], $charge->idempotencyKey);
+        $data = $response['data'];
+
+        if ($response['status'] >= 200 && $response['status'] < 300) {
+            $this->assertMode($data);
+
+            return self::chargeFromIntent($data);
+        }
+
+        $error = \is_array($data['error'] ?? null) ? $data['error'] : [];
+
+        // Declines and authentication requests are answers about the card; anything else has an unknown outcome.
+        if (($error['type'] ?? null) !== 'card_error') {
+            throw new GatewayException('Stripe HTTP ' . $response['status'] . (\is_string($error['message'] ?? null) ? ': ' . mb_substr($error['message'], 0, 300) : ''));
+        }
+
+        $intent  = \is_array($error['payment_intent'] ?? null) ? $error['payment_intent'] : [];
+        $code    = \is_string($error['decline_code'] ?? null) ? $error['decline_code'] : (\is_string($error['code'] ?? null) ? $error['code'] : 'card_error');
+        $action  = $code === 'authentication_required' || ($error['code'] ?? null) === 'authentication_required' || ($intent['status'] ?? null) === 'requires_action';
+        $summary = array_intersect_key($error, array_flip(['type', 'code', 'decline_code', 'message']));
+
+        if ($intent !== []) {
+            $summary['payment_intent'] = self::intentSummary($intent);
+        }
+
+        return new ChargeResult(
+            $action ? ChargeStatus::RequiresAction : ChargeStatus::Failed,
+            \is_string($intent['id'] ?? null) ? $intent['id'] : null,
+            null,
+            $charge->paymentNumber,
+            !$action && !\in_array($code, self::PERMANENT_CODES, true) && !\in_array($error['code'] ?? null, self::PERMANENT_CODES, true),
+            mb_substr($code, 0, 64),
+            \is_string($error['message'] ?? null) ? mb_substr($error['message'], 0, 300) : null,
+            $summary
+        );
+    }
+
+    /** A renewal charge made with chargeSaved(), checked again by its PaymentIntent id. */
+    private function verifyIntent(string $id): VerificationResult
+    {
+        $intent = $this->call('GET', '/payment_intents/' . $id);
+        $this->assertMode($intent);
+        $charge = self::chargeFromIntent($intent);
+
+        $outcome = match (true) {
+            $charge->status === ChargeStatus::Succeeded                     => VerificationOutcome::Paid,
+            ($intent['status'] ?? null) === 'canceled'                      => VerificationOutcome::Failed,
+            ($intent['status'] ?? null) === 'requires_payment_method'       => VerificationOutcome::Failed,
+            default                                                         => VerificationOutcome::Pending,
+        };
+
+        return new VerificationResult(
+            $outcome,
+            (string) ($intent['id'] ?? ''),
+            $charge->amount,
+            (string) ($intent['id'] ?? ''),
+            $charge->clientReference,
+            self::intentSummary($intent),
+            $outcome === VerificationOutcome::Failed ? 'Stripe reported the renewal charge ' . (string) ($intent['status'] ?? 'failed') : null
+        );
+    }
+
+    /** @param array<string, mixed> $intent */
+    private static function chargeFromIntent(array $intent): ChargeResult
+    {
+        $status = (string) ($intent['status'] ?? '');
+        $amount = $status === 'succeeded' && \is_int($intent['amount_received'] ?? null) && \is_string($intent['currency'] ?? null)
+            ? Money::ofMinor($intent['amount_received'], strtoupper($intent['currency']))
+            : null;
+        $client = \is_array($intent['metadata'] ?? null) && \is_string($intent['metadata']['payment_number'] ?? null) ? $intent['metadata']['payment_number'] : null;
+
+        $mapped = match ($status) {
+            'succeeded'       => ChargeStatus::Succeeded,
+            'processing'      => ChargeStatus::Processing,
+            'requires_action' => ChargeStatus::RequiresAction,
+            default           => ChargeStatus::Failed,
+        };
+
+        return new ChargeResult(
+            $mapped,
+            \is_string($intent['id'] ?? null) ? $intent['id'] : null,
+            $amount,
+            $client,
+            false,
+            $mapped === ChargeStatus::Failed ? mb_substr('intent_' . ($status ?: 'unknown'), 0, 64) : null,
+            null,
+            self::intentSummary($intent)
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $intent
+     * @return array<string, mixed>
+     */
+    private static function intentSummary(array $intent): array
+    {
+        return array_intersect_key($intent, array_flip(['id', 'object', 'status', 'amount', 'amount_received', 'currency', 'livemode', 'latest_charge']));
+    }
+
+    /** "<customer>|<payment method>" when both look like Stripe ids, else null. */
+    private static function savedReference(mixed $customer, mixed $method): ?string
+    {
+        $id = '/^[a-z]{2,8}_[A-Za-z0-9]{6,80}$/';
+
+        if (!\is_string($customer) || !\is_string($method) || !preg_match($id, $customer) || !preg_match($id, $method)) {
+            return null;
+        }
+
+        return $customer . '|' . $method;
     }
 
     public function handleWebhook(WebhookRequest $request): WebhookEvent
@@ -219,7 +398,11 @@ final class StripeCheckoutGateway implements PaymentGatewayInterface
         $type   = $event['type'];
 
         if (\in_array($type, self::PAYMENT_EVENTS, true) && \is_string($object['id'] ?? null)) {
-            return new WebhookEvent($event['id'], $type, WebhookEvent::KIND_PAYMENT, $object['id']);
+            $client = ($object['object'] ?? null) === 'payment_intent' && \is_array($object['metadata'] ?? null) && \is_string($object['metadata']['payment_number'] ?? null)
+                ? $object['metadata']['payment_number']
+                : null;
+
+            return new WebhookEvent($event['id'], $type, WebhookEvent::KIND_PAYMENT, $object['id'], null, $client);
         }
 
         if (str_starts_with($type, 'refund.') && ($object['object'] ?? null) === 'refund' && \is_string($object['id'] ?? null)) {
@@ -319,6 +502,24 @@ final class StripeCheckoutGateway implements PaymentGatewayInterface
      */
     private function call(string $method, string $path, array $fields = [], ?string $idempotencyKey = null): array
     {
+        $response = $this->request($method, $path, $fields, $idempotencyKey);
+        $data     = $response['data'];
+
+        if ($response['status'] < 200 || $response['status'] >= 300) {
+            $message = \is_array($data['error'] ?? null) ? (string) ($data['error']['message'] ?? $data['error']['type'] ?? '') : '';
+
+            throw new GatewayException('Stripe HTTP ' . $response['status'] . ($message !== '' ? ': ' . mb_substr($message, 0, 300) : ''));
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     * @return array{status: int, data: array<string, mixed>}
+     */
+    private function request(string $method, string $path, array $fields = [], ?string $idempotencyKey = null): array
+    {
         $headers = [
             'Authorization' => 'Bearer ' . $this->secretKey(),
             'Accept'        => 'application/json',
@@ -348,13 +549,7 @@ final class StripeCheckoutGateway implements PaymentGatewayInterface
             throw new GatewayException('Stripe returned HTTP ' . $response['status'] . ' without JSON');
         }
 
-        if ($response['status'] < 200 || $response['status'] >= 300) {
-            $message = \is_array($data['error'] ?? null) ? (string) ($data['error']['message'] ?? $data['error']['type'] ?? '') : '';
-
-            throw new GatewayException('Stripe HTTP ' . $response['status'] . ($message !== '' ? ': ' . mb_substr($message, 0, 300) : ''));
-        }
-
-        return $data;
+        return ['status' => (int) $response['status'], 'data' => $data];
     }
 
     /** @param array<string, mixed> $object */
@@ -379,6 +574,11 @@ final class StripeCheckoutGateway implements PaymentGatewayInterface
     private static function summary(array $session): array
     {
         return array_intersect_key($session, array_flip(['id', 'object', 'status', 'payment_status', 'amount_total', 'currency', 'client_reference_id', 'payment_intent', 'livemode', 'expires_at']));
+    }
+
+    private function savesMethods(): bool
+    {
+        return (int) ($this->params['save_payment_methods'] ?? 0) === 1;
     }
 
     private function isLive(): bool

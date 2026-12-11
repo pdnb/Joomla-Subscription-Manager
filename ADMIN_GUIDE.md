@@ -220,6 +220,40 @@ item, the **plans with access** and the **restriction**:
 Choosing a new file on an existing download replaces it (the old file is removed). A download that has been
 downloaded can't be deleted, so its log stays; unpublish or trash it instead.
 
+## Renewals: manual or automatic
+
+The subscription page shows how a subscription renews:
+
+* **Automatic charge of the saved payment method** — auto-renew is on and the member paid with a gateway that
+  can charge a saved method (Stripe with *Save payment methods for automatic renewal*). JSM charges it ahead of
+  the end date and lists every attempt (status, code, provider reference) under *Automatic charge attempts*.
+  Declines are retried on the configured schedule. A permanent decline, a bank asking the member to
+  authenticate, or the last attempt failing turns auto-renew to *failed*, deletes the saved reference and
+  e-mails the member to pay the renewal order.
+* **Manual** — everyone else, including all bank transfer and PromptPay members. JSM issues the renewal order
+  within *Renewal Lead Time* (for auto-renewing subscriptions), e-mails it, and sends reminders. The order stays
+  payable until the grace period ends; you approve the slip as usual.
+
+Auto-renew status is separate from the subscription status: a subscription can be *active* with auto-renew
+*failed*.
+
+## Notifications
+
+**Subscription Manager → Notifications** lists every e-mail JSM queued: event, recipient, status, attempts,
+last error and when it was sent. Statuses: *Queued*, *Sending*, *Sent*, *Failed* (retried automatically after
+a back-off), *Abandoned* (gave up after *Delivery attempts per e-mail*) and *Skipped* (no valid address, or a
+blocked user). Users with *Manage Subscriptions* can **Send again** a failed, abandoned or skipped e-mail; it is
+queued with fresh attempts and the action is audited. The toolbar links to **Mail Templates**, where the
+wording is edited.
+
+## Automation
+
+**Subscription Manager → Automation** shows the eight routines, the Joomla scheduled task each is attached to
+(with its next run), and the last result. **Run now** (needs *Manage Subscriptions*) runs a routine
+immediately; the result appears in *Recent runs*. If a routine says *Not scheduled*, create its task in
+**System → Scheduled Tasks** (see [CONFIGURATION.md](CONFIGURATION.md#scheduled-tasks)). The page also lists
+recent automatic charge attempts.
+
 ## Permissions
 
 Set them in **Options → Permissions** (or on a category). The relevant ones in this release:

@@ -229,11 +229,11 @@ step($cleanInstall ? 'Clean install' : (!empty($opts['from']) ? 'Upgrade from th
 check($code === 0 && str_contains($out, 'installed successfully'), 'Joomla installer reports success', $code === 0 ? '' : $out);
 check((bool) $extId('com_jsm') && (bool) $extId('pkg_jsm'), 'com_jsm and pkg_jsm registered');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE element = 'com_jsm'") === 1, 'com_jsm enabled');
-check($jsmTables() === 20, '20 #__jsm_* tables', (string) $jsmTables());
+check($jsmTables() === 22, '22 #__jsm_* tables', (string) $jsmTables());
 check((int) $one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%' AND (ENGINE <> 'InnoDB' OR TABLE_COLLATION NOT LIKE 'utf8mb4%')") === 0, 'all tables InnoDB + utf8mb4');
-check((int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%'") === 22, '22 foreign keys');
+check((int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%'") === 25, '25 foreign keys');
 check($schema() === $version, 'schema version recorded', (string) $schema());
-check($menus() === 14, '14 admin menu entries', (string) $menus());
+check($menus() === 16, '16 admin menu entries', (string) $menus());
 check((int) $one("SELECT COUNT(*) FROM {$p}assets WHERE name = 'com_jsm'") === 1, 'ACL asset created');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plg_system_jsm installed and enabled');
 check($hasIndex('jsm_plans', 'idx_catalog'), 'plan catalogue index present');
@@ -243,6 +243,9 @@ check($one("SELECT GROUP_CONCAT(CONCAT(plugin, ':', state) ORDER BY ordering, id
 check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND element IN ('bank', 'promptpay', 'gateway') AND enabled = 1") === 3, 'three jsmpayment plugins installed and enabled');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'content' AND element = 'jsm'") === 1, 'plg_content_jsm installed and enabled (1.4.0)');
 check($hasTable('jsm_downloads') && $hasTable('jsm_download_logs') && $hasIndex('jsm_downloads', 'idx_token') && $hasFk('fk_jsm_download_logs_download'), 'protected download tables, token index and log foreign key present (1.4.0)');
+check($hasTable('jsm_charge_attempts') && $hasTable('jsm_task_runs') && $hasIndex('jsm_charge_attempts', 'idx_idempotency') && $hasColumn('jsm_notifications', 'locked_until') && $hasIndex('jsm_notifications', 'idx_related'), 'renewal attempt, task run and notification queue schema present (1.5.0)');
+check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'task' AND element = 'jsm'") === 1, 'plg_task_jsm installed and enabled (1.5.0)');
+check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm' AND language = '' AND subject LIKE 'COM\\_JSM\\_MAIL\\_%' AND params LIKE '%\"tags\"%'") === 15, '15 JSM mail templates registered with their tags', (string) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm'"));
 
 foreach ([
     'administrator/components/com_jsm/services/provider.php',
@@ -285,6 +288,12 @@ foreach ([
     'plugins/jsmpayment/gateway/language/th-TH/plg_jsmpayment_gateway.ini',
     'plugins/content/jsm/src/Extension/Jsm.php',
     'plugins/content/jsm/language/th-TH/plg_content_jsm.ini',
+    'plugins/task/jsm/src/Extension/Jsm.php',
+    'plugins/task/jsm/forms/jsmBatch.xml',
+    'plugins/task/jsm/language/th-TH/plg_task_jsm.ini',
+    'administrator/components/com_jsm/tmpl/notifications/default.php',
+    'administrator/components/com_jsm/tmpl/automation/default.php',
+    'administrator/components/com_jsm/src/Service/RenewalService.php',
     'administrator/components/com_jsm/src/Service/SubscriptionAccessService.php',
     'administrator/components/com_jsm/src/Access/AccessGate.php',
     'administrator/components/com_jsm/tmpl/accessrules/default.php',
@@ -398,6 +407,24 @@ file_put_contents(
     "ALTER TABLE `#__jsm_audit_logs` ADD INDEX `idx_install_probe` (`entity_type`, `action`);\n"
 );
 
+// ---------------------------------------------------------------------------
+step('Scheduled tasks (Joomla scheduler CLI)');
+$routines = ['jsm.subscriptions.expire', 'jsm.subscriptions.grace', 'jsm.renewals.reminders', 'jsm.renewals.orders', 'jsm.renewals.charge', 'jsm.payments.cleanup', 'jsm.notifications.send', 'jsm.notifications.retry'];
+$db->query("DELETE FROM {$p}jsm_task_runs");
+
+foreach ($routines as $routine) {
+    $db->query("INSERT INTO {$p}scheduler_tasks (title, type, execution_rules, cron_rules, state, next_execution, params, created) VALUES ('JSM install test', '" . $routine . "', '{\"rule-type\":\"interval-hours\",\"interval-hours\":\"1\"}', '{\"type\":\"interval\",\"exp\":\"PT1H\"}', 1, '2099-01-01 00:00:00', '{\"batch_size\":\"20\"}', UTC_TIMESTAMP())");
+    $taskId = (int) $db->insert_id;
+
+    foreach ([1, 2] as $run) {
+        [$code, $out] = joomlaCli($php, $site, 'scheduler:run --id=' . $taskId);
+        check($code === 0 && (int) $one("SELECT last_exit_code FROM {$p}scheduler_tasks WHERE id = " . $taskId) === 0, $routine . ' run ' . $run . ' exits OK', $out . ' exit ' . (string) $one("SELECT last_exit_code FROM {$p}scheduler_tasks WHERE id = " . $taskId));
+    }
+
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_task_runs WHERE routine = '" . $routine . "' AND status = 'ok' AND trigger_source = 'cli' AND finished IS NOT NULL") === 2, $routine . ': both runs recorded in the task history');
+    $db->query("DELETE FROM {$p}scheduler_tasks WHERE id = " . $taskId);
+}
+
 // An administrator's choice to disable the plugin must survive upgrades.
 $db->query("UPDATE {$p}extensions SET enabled = 0 WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'");
 $probeZip = $work . '/pkg_jsm_probe.zip';
@@ -407,7 +434,7 @@ check($code === 0, 'upgrade installer reports success', $code === 0 ? '' : $out)
 check($schema() === $probeVersion, 'schema advanced to ' . $probeVersion, (string) $schema());
 check((int) $one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}jsm_audit_logs' AND INDEX_NAME = 'idx_install_probe'") > 0, 'update SQL applied');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'existing data kept across upgrade');
-check($menus() === 14, 'menu entries not duplicated', (string) $menus());
+check($menus() === 16, 'menu entries not duplicated', (string) $menus());
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 0, 'upgrade keeps an administrator-disabled plugin disabled');
 
 // ---------------------------------------------------------------------------
@@ -423,8 +450,10 @@ check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND f
 check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment'") === 0 && !is_dir($site . '/plugins/jsmpayment/gateway'), 'jsmpayment plugins removed with the package');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_payment_methods WHERE plugin IN ('bank', 'promptpay', 'gateway')") === 3, 'payment method rows retained');
 check(!is_dir($site . '/administrator/components/com_jsm') && !is_dir($site . '/components/com_jsm') && !is_dir($site . '/media/com_jsm'), 'component and media files removed');
-check($jsmTables() === 20, 'all 20 tables retained');
+check($jsmTables() === 22, 'all 22 tables retained');
 check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND folder = 'content' AND element = 'jsm'") && !is_dir($site . '/plugins/content/jsm'), 'plg_content_jsm removed with the package');
+check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND folder = 'task' AND element = 'jsm'") && !is_dir($site . '/plugins/task/jsm'), 'plg_task_jsm removed with the package');
+check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm'") === 0, 'JSM mail templates removed');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'data retained');
 
 // ---------------------------------------------------------------------------
@@ -439,6 +468,9 @@ $db->query("ALTER TABLE {$p}jsm_transactions DROP INDEX idx_idempotency, DROP CO
 $db->query("ALTER TABLE {$p}jsm_payments DROP COLUMN instructions");
 // ... and from 1.3.0 (before protected downloads).
 $db->query("DROP TABLE {$p}jsm_download_logs, {$p}jsm_downloads");
+// ... and from 1.4.0 (before renewals and the notification queue).
+$db->query("DROP TABLE {$p}jsm_charge_attempts, {$p}jsm_task_runs");
+$db->query("ALTER TABLE {$p}jsm_notifications DROP INDEX idx_related, DROP COLUMN locked_until, DROP COLUMN modified");
 [$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($zip));
 check($code === 0, 'reinstall succeeds', $code === 0 ? '' : $out);
 check($schema() === $version, 'schema version ' . $version, (string) $schema());
@@ -446,7 +478,11 @@ check($hasIndex('jsm_plans', 'idx_catalog'), 'postflight repaired the index miss
 check($hasColumn('jsm_subscriptions', 'pending_plan_id') && $hasFk('fk_jsm_subscriptions_pending_plan'), 'postflight repaired the 1.2.0 column and foreign key on retained 1.1.0 tables');
 check($hasColumn('jsm_payments', 'instructions') && $hasColumn('jsm_transactions', 'idempotency_key') && $hasIndex('jsm_transactions', 'idx_idempotency') && $hasColumn('jsm_transactions', 'note') && $hasColumn('jsm_transactions', 'modified'), 'postflight repaired the 1.3.0 payment columns on retained 1.2.0 tables');
 check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND enabled = 1") === 3, 'payment plugins enabled again after reinstall');
-check($hasTable('jsm_downloads') && $hasTable('jsm_download_logs') && $jsmTables() === 20, 'download tables created on retained 1.3.0 tables');
+check($hasTable('jsm_downloads') && $hasTable('jsm_download_logs'), 'download tables created on retained 1.3.0 tables');
+check($hasTable('jsm_charge_attempts') && $hasTable('jsm_task_runs') && $hasFk('fk_jsm_charge_attempts_subscription') && $jsmTables() === 22, 'renewal tables created on retained 1.4.0 tables');
+check($hasColumn('jsm_notifications', 'locked_until') && $hasColumn('jsm_notifications', 'modified') && $hasIndex('jsm_notifications', 'idx_related'), 'postflight repaired the 1.5.0 notification columns on retained 1.4.0 tables');
+check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm' AND language = ''") === 15, 'mail templates registered again after reinstall');
+check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'task' AND element = 'jsm'") === 1, 'task plugin enabled again after reinstall');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'content' AND element = 'jsm'") === 1, 'content plugin enabled again after reinstall');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plugin enabled again after reinstall');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'retained data visible after reinstall');

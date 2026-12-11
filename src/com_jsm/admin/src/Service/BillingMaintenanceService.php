@@ -9,14 +9,6 @@ declare(strict_types=1);
 
 namespace Jsm\Component\Jsm\Administrator\Service;
 
-use Jsm\Component\Jsm\Administrator\Domain\AutoRenewStatus;
-use Jsm\Component\Jsm\Administrator\Domain\Clock;
-use Jsm\Component\Jsm\Administrator\Domain\DateRange;
-use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
-use Jsm\Component\Jsm\Administrator\Domain\OrderStatus;
-use Jsm\Component\Jsm\Administrator\Domain\StateConflictException;
-use Joomla\Database\DatabaseInterface;
-
 /**
  * The recurring billing workflow, run on a schedule (Phase 6 task plugin) or by an administrator:
  *
@@ -29,14 +21,12 @@ use Joomla\Database\DatabaseInterface;
 final class BillingMaintenanceService
 {
     public function __construct(
-        private readonly DatabaseInterface $db,
-        private readonly Clock $clock,
         private readonly AuditLogService $audit,
         private readonly OrderService $orders,
         private readonly SubscriptionService $subscriptions,
-        private readonly CheckoutService $checkout,
         private readonly Settings $settings,
-        private readonly ?PaymentService $payments = null
+        private readonly ?PaymentService $payments = null,
+        private readonly ?RenewalService $renewals = null
     ) {
     }
 
@@ -67,45 +57,9 @@ final class BillingMaintenanceService
         return $result;
     }
 
-    /** Issues one renewal order per due auto-renewing subscription that has none open. */
+    /** Issues one renewal order per due auto-renewing subscription that has none open (RenewalService). */
     public function issueDueRenewals(int $limit = 500): int
     {
-        $horizon = $this->clock->now()->modify('+' . $this->settings->renewalLeadDays . ' days')->format(DateRange::DB_FORMAT);
-        $pending = OrderStatus::Pending->value;
-        $active  = AutoRenewStatus::Active->value;
-
-        $ids = $this->db->setQuery(
-            $this->db->createQuery()
-                ->select($this->db->quoteName('s.id'))
-                ->from($this->db->quoteName('#__jsm_subscriptions', 's'))
-                ->where([
-                    $this->db->quoteName('s.auto_renew_status') . ' = :active',
-                    $this->db->quoteName('s.status') . " IN ('active', 'grace')",
-                    $this->db->quoteName('s.cancel_at_period_end') . ' = 0',
-                    $this->db->quoteName('s.next_billing_at') . ' <= :horizon',
-                    'NOT EXISTS (SELECT 1 FROM ' . $this->db->quoteName('#__jsm_orders', 'o') . ' WHERE '
-                        . $this->db->quoteName('o.subscription_id') . ' = ' . $this->db->quoteName('s.id') . ' AND '
-                        . $this->db->quoteName('o.status') . ' = :pending AND '
-                        . $this->db->quoteName('o.order_type') . " IN ('renewal', 'downgrade'))",
-                ])
-                ->bind(':active', $active)
-                ->bind(':horizon', $horizon)
-                ->bind(':pending', $pending)
-                ->order($this->db->quoteName('s.next_billing_at'))
-                ->setLimit($limit)
-        )->loadColumn();
-
-        $count = 0;
-
-        foreach ($ids as $id) {
-            try {
-                $this->checkout->issueRenewalOrder((int) $id);
-                $count++;
-            } catch (StateConflictException | NotFoundException) {
-                // Member suspended, plan retired, or changed concurrently: skipped, retried next run.
-            }
-        }
-
-        return $count;
+        return $this->renewals?->issueOrders($limit)['issued'] ?? 0;
     }
 }

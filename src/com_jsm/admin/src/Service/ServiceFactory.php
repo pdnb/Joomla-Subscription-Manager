@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Jsm\Component\Jsm\Administrator\Service;
 
 use Jsm\Component\Jsm\Administrator\Domain\Clock;
+use Jsm\Component\Jsm\Administrator\Notification\MailSender;
 use Jsm\Component\Jsm\Administrator\Payment\GatewayRegistry;
 use Joomla\Database\DatabaseInterface;
 
@@ -28,6 +29,7 @@ final class ServiceFactory
     private ?OrderFulfilmentService $fulfilment = null;
     private ?CheckoutService $checkout = null;
     private ?Settings $settings = null;
+    private ?NotificationService $notifications = null;
     private ?PaymentService $payments = null;
     private ?RefundService $refunds = null;
     private ?SubscriptionAccessService $access = null;
@@ -41,8 +43,47 @@ final class ServiceFactory
         private readonly Clock $clock,
         private readonly Settings|\Closure|null $settingsSource = null,
         private readonly GatewayRegistry|\Closure|null $gatewaySource = null,
-        private readonly ?string $webRoot = null
+        private readonly ?string $webRoot = null,
+        private readonly MailSender|\Closure|null $mailSource = null
     ) {
+    }
+
+    public function renewals(): RenewalService
+    {
+        return new RenewalService(
+            $this->db,
+            $this->clock,
+            $this->auditLog(),
+            $this->transactions(),
+            $this->settings(),
+            $this->subscriptions(),
+            $this->checkout(),
+            $this->payments(),
+            $this->notifications()
+        );
+    }
+
+    public function taskRunner(): TaskRunner
+    {
+        return new TaskRunner($this->db, $this->clock, $this->auditLog());
+    }
+
+    public function automation(): AutomationService
+    {
+        return new AutomationService(
+            $this->taskRunner(),
+            $this->settings(),
+            $this->subscriptions(),
+            $this->renewals(),
+            $this->payments(),
+            $this->orders(),
+            $this->notifications()
+        );
+    }
+
+    public function notifications(): NotificationService
+    {
+        return $this->notifications ??= new NotificationService($this->db, $this->clock, $this->settings(), $this->mailSource);
     }
 
     public function clock(): Clock
@@ -104,7 +145,8 @@ final class ServiceFactory
             $this->transactions(),
             $this->coupons(),
             $this->history(),
-            $this->settings()
+            $this->settings(),
+            $this->notifications()
         );
     }
 
@@ -116,7 +158,8 @@ final class ServiceFactory
             $this->auditLog(),
             $this->transactions(),
             $this->orders(),
-            $this->history()
+            $this->history(),
+            $this->notifications()
         );
     }
 
@@ -128,7 +171,8 @@ final class ServiceFactory
             $this->auditLog(),
             $this->transactions(),
             $this->orders(),
-            $this->subscriptions()
+            $this->subscriptions(),
+            $this->notifications()
         );
     }
 
@@ -143,21 +187,20 @@ final class ServiceFactory
             $this->coupons(),
             $this->orders(),
             $this->subscriptions(),
-            $this->fulfilment()
+            $this->fulfilment(),
+            $this->settings()->graceDays
         );
     }
 
     public function maintenance(): BillingMaintenanceService
     {
         return new BillingMaintenanceService(
-            $this->db,
-            $this->clock,
             $this->auditLog(),
             $this->orders(),
             $this->subscriptions(),
-            $this->checkout(),
             $this->settings(),
-            $this->payments()
+            $this->payments(),
+            $this->renewals()
         );
     }
 
@@ -172,7 +215,9 @@ final class ServiceFactory
             $this->fulfilment(),
             $this->gatewaySource ?? new GatewayRegistry(),
             fn (): SlipStorage => new SlipStorage($this->settings()->privateStoragePath, $this->settings()->slipMaxKb * 1024, $this->webRoot),
-            $this->settings()->orderPrefix
+            $this->settings()->orderPrefix,
+            $this->notifications(),
+            $this->subscriptions()
         );
     }
 

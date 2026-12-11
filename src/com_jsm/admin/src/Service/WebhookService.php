@@ -96,7 +96,8 @@ final class WebhookService
     private function process(string $provider, WebhookEvent $event): array
     {
         if ($event->kind === WebhookEvent::KIND_PAYMENT && $event->objectReference !== null) {
-            $payment = $this->payments->findByProviderReference($provider, $event->objectReference);
+            $payment = $this->payments->findByProviderReference($provider, $event->objectReference)
+                ?? ($event->clientReference !== null ? $this->payments->linkUnansweredCharge($provider, $event->clientReference, $event->objectReference) : null);
 
             if ($payment === null) {
                 return ['ignored', null, 'no payment with this provider reference'];

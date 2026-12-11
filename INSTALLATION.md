@@ -16,6 +16,9 @@
 5. Configure the payment plugins and publish the methods you want (see
    [PAYMENT_INTEGRATION.md](PAYMENT_INTEGRATION.md)). The package installs and enables the three
    `jsmpayment` plugins, but every payment method starts unpublished.
+6. Create the JSM routines in **System → Scheduled Tasks** and run Joomla's scheduler from cron (see
+   [CONFIGURATION.md](CONFIGURATION.md#scheduled-tasks)). Without them, subscriptions don't expire,
+   renewals aren't charged and e-mails stay queued.
 
 ## Upgrade
 
@@ -42,6 +45,13 @@ Manager* plugin (enabled because it is new), adds the Access Rules and Protected
 Content Restrictions* permission and the *Maximum Download File Size* option. A reinstall over tables retained
 from 1.3.0 creates the missing tables. Verified as a real 1.3.0 → 1.4.0 upgrade on the local Joomla 6.0.3
 site.
+
+**1.4.0 → 1.5.0** adds the charge attempt and task run tables and notification queue columns (`1.5.0.sql`),
+installs the *Task - JSM Subscription Manager* plugin (enabled because it is new), registers 15 mail templates,
+and adds the Notifications and Automation menus and the renewal and notification options. Create the
+scheduled tasks after upgrading. A reinstall over tables retained from 1.4.0 creates the missing tables and
+columns. Verified as a real 1.4.0 → 1.5.0 upgrade on the local Joomla 6.0.3 site, including every routine run
+through `scheduler:run`.
 
 ## Uninstall: data is retained
 

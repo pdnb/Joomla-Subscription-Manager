@@ -35,6 +35,8 @@ final class Acl
         'paymentmethod.save'       => 'core.edit',
         'paymentmethod.publish'    => 'core.edit.state',
         'paymentmethod.unpublish'  => 'core.edit.state',
+        'notification.requeue'     => 'jsm.subscription.manage',
+        'automation.run'           => 'jsm.subscription.manage',
     ];
 
     public static function actionFor(string $task): ?string

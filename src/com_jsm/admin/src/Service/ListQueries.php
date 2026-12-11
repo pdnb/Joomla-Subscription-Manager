@@ -30,6 +30,7 @@ final class ListQueries
     public const RULE_ORDERING = ['r.id', 'r.title', 'r.resource_type', 'r.state'];
     public const DOWNLOAD_ORDERING = ['d.id', 'd.title', 'd.ordering', 'd.state', 'downloads'];
     public const WEBHOOK_ORDERING = ['w.id', 'w.provider', 'w.status', 'w.received_at'];
+    public const NOTIFICATION_ORDERING = ['n.id', 'n.event', 'n.status', 'n.created', 'n.sent_at'];
 
     /**
      * @param array{search?: string, state?: string|int|null, plan_type?: string, category_id?: int|string, ordering?: string, direction?: string} $f
@@ -330,6 +331,43 @@ final class ListQueries
         }
 
         return $q->order(self::orderClause($db, $f, self::WEBHOOK_ORDERING, 'w.id'));
+    }
+
+    /**
+     * Notification history: every queued e-mail with its delivery status. Data (tag values) is not selected here.
+     *
+     * @param array{search?: string, status?: string, event?: string, ordering?: string, direction?: string} $f
+     */
+    public static function notifications(DatabaseInterface $db, array $f): QueryInterface
+    {
+        $q = $db->createQuery()
+            ->select($db->quoteName([
+                'n.id', 'n.user_id', 'n.event', 'n.template_id', 'n.language', 'n.recipient', 'n.status', 'n.attempts',
+                'n.last_error', 'n.next_attempt_at', 'n.sent_at', 'n.related_type', 'n.related_id', 'n.created',
+            ]))
+            ->select($db->quoteName('u.name', 'user_name'))
+            ->from($db->quoteName('#__jsm_notifications', 'n'))
+            ->join('LEFT', $db->quoteName('#__users', 'u'), $db->quoteName('u.id') . ' = ' . $db->quoteName('n.user_id'));
+
+        if (!empty($f['status'])) {
+            $status = (string) $f['status'];
+            $q->where($db->quoteName('n.status') . ' = :status')->bind(':status', $status);
+        }
+
+        if (!empty($f['event'])) {
+            $event = (string) $f['event'];
+            $q->where($db->quoteName('n.event') . ' = :event')->bind(':event', $event);
+        }
+
+        $search = trim((string) ($f['search'] ?? ''));
+
+        if ($search !== '') {
+            $like = '%' . $search . '%';
+            $q->where('(' . $db->quoteName('n.recipient') . ' LIKE :s1 OR ' . $db->quoteName('u.name') . ' LIKE :s2)')
+                ->bind(':s1', $like)->bind(':s2', $like);
+        }
+
+        return $q->order(self::orderClause($db, $f, self::NOTIFICATION_ORDERING, 'n.id'));
     }
 
     /**

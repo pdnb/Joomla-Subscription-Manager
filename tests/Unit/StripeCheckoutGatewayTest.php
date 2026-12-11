@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Jsm\Tests\Unit;
 
 use Jsm\Component\Jsm\Administrator\Domain\Money;
+use Jsm\Component\Jsm\Administrator\Payment\ChargeStatus;
 use Jsm\Component\Jsm\Administrator\Payment\GatewayException;
 use Jsm\Component\Jsm\Administrator\Payment\PaymentContext;
 use Jsm\Component\Jsm\Administrator\Payment\PaymentInstruction;
 use Jsm\Component\Jsm\Administrator\Payment\RefundRequest;
 use Jsm\Component\Jsm\Administrator\Payment\RefundResult;
+use Jsm\Component\Jsm\Administrator\Payment\SavedMethodCharge;
 use Jsm\Component\Jsm\Administrator\Payment\VerificationOutcome;
 use Jsm\Component\Jsm\Administrator\Payment\WebhookEvent;
 use Jsm\Component\Jsm\Administrator\Payment\WebhookRejectedException;
@@ -171,6 +173,116 @@ final class StripeCheckoutGatewayTest extends TestCase
         (new StripeCheckoutGateway(self::PARAMS, new FakeHttpClient()))->verifyPayment(self::context('../../v1/charges'));
     }
 
+    // ------------------------------------------------------------------ saved methods and off-session renewals
+
+    public function testCheckoutSavesTheMethodOnlyWhenEnabledAndRequested(): void
+    {
+        $saving = ['save_payment_methods' => 1] + self::PARAMS;
+        $http   = (new FakeHttpClient())->respond(200, ['id' => 'cs_test_1', 'url' => 'https://checkout.stripe.com/x', 'expires_at' => self::NOW + 3600])->respond(200, ['id' => 'cs_test_2', 'url' => 'https://checkout.stripe.com/y', 'expires_at' => self::NOW + 3600])->respond(200, ['id' => 'cs_test_3', 'url' => 'https://checkout.stripe.com/z', 'expires_at' => self::NOW + 3600]);
+
+        (new StripeCheckoutGateway($saving, $http))->createPayment(self::context(save: true));
+        self::assertSame(['off_session', 'always'], [$http->form(0)['payment_intent_data']['setup_future_usage'] ?? null, $http->form(0)['customer_creation'] ?? null]);
+
+        (new StripeCheckoutGateway($saving, $http))->createPayment(self::context());
+        (new StripeCheckoutGateway(self::PARAMS, $http))->createPayment(self::context(save: true));
+
+        foreach ([1, 2] as $i) {
+            self::assertArrayNotHasKey('customer_creation', $http->form($i), 'no auto-renew, or saving disabled: nothing is kept');
+            self::assertArrayNotHasKey('setup_future_usage', $http->form($i)['payment_intent_data'] ?? []);
+        }
+
+        self::assertTrue((new StripeCheckoutGateway($saving, $http))->capabilities()->recurring);
+        self::assertFalse((new StripeCheckoutGateway(self::PARAMS, $http))->capabilities()->recurring);
+    }
+
+    public function testVerifiedCheckoutReportsOnlyTheSavedMethodReference(): void
+    {
+        $session = ['id' => 'cs_test_1', 'object' => 'checkout.session', 'livemode' => false, 'amount_total' => 29900, 'currency' => 'thb', 'client_reference_id' => 'JSM-P261210-AAAA', 'status' => 'complete', 'payment_status' => 'paid', 'customer' => 'cus_Abc123456',
+            'payment_intent' => ['id' => 'pi_123', 'object' => 'payment_intent', 'payment_method' => 'pm_Card98765', 'status' => 'succeeded']];
+        $http    = (new FakeHttpClient())->respond(200, $session)->respond(200, ['customer' => 'cus_bad id'] + $session);
+        $gateway = new StripeCheckoutGateway(['save_payment_methods' => 1] + self::PARAMS, $http);
+
+        $result = $gateway->verifyPayment(self::context('cs_test_1'));
+        self::assertSame('https://api.stripe.com/v1/checkout/sessions/cs_test_1?expand%5B%5D=payment_intent', $http->requests[0]['url']);
+        self::assertSame([VerificationOutcome::Paid, 'pi_123', 'cus_Abc123456|pm_Card98765'], [$result->outcome, $result->chargeReference, $result->savedMethodReference]);
+        self::assertNull($gateway->verifyPayment(self::context('cs_test_1'))->savedMethodReference, 'malformed ids are not stored');
+    }
+
+    public function testOffSessionChargeRequest(): void
+    {
+        $http   = (new FakeHttpClient())->respond(200, ['id' => 'pi_r1', 'object' => 'payment_intent', 'status' => 'succeeded', 'amount_received' => 29900, 'currency' => 'thb', 'livemode' => false, 'metadata' => ['payment_number' => 'JSM-P1']]);
+        $result = (new StripeCheckoutGateway(['save_payment_methods' => 1] + self::PARAMS, $http))->chargeSaved(self::charge());
+
+        self::assertSame(['POST', 'https://api.stripe.com/v1/payment_intents'], [$http->requests[0]['method'], $http->requests[0]['url']]);
+        self::assertSame('jsm-renew-5-20270110080000-1', $http->requests[0]['headers']['Idempotency-Key'] ?? null, 'a repeated request can never charge twice');
+        $form = $http->form(0);
+        self::assertSame(['29900', 'thb', 'cus_Abc123456', 'pm_Card98765', 'true', 'true', 'JSM-P1', '1'], [$form['amount'], $form['currency'], $form['customer'], $form['payment_method'], $form['off_session'], $form['confirm'], $form['metadata']['payment_number'], $form['metadata']['jsm_renewal']]);
+        self::assertArrayNotHasKey('card', $form);
+
+        self::assertSame([ChargeStatus::Succeeded, 'pi_r1', 'JSM-P1'], [$result->status, $result->reference, $result->clientReference]);
+        self::assertTrue(Money::of('299.00', 'THB')->equals($result->amount));
+    }
+
+    public function testOffSessionDeclinesAndErrors(): void
+    {
+        $decline = static fn (string $code, ?string $decline = null, string $intentStatus = 'requires_payment_method'): array => ['error' => array_filter([
+            'type' => 'card_error', 'code' => $code, 'decline_code' => $decline, 'message' => 'Your card was declined.',
+            'payment_intent' => ['id' => 'pi_d1', 'object' => 'payment_intent', 'status' => $intentStatus, 'livemode' => false],
+        ])];
+        $cases = [
+            'insufficient funds' => [$decline('card_declined', 'insufficient_funds'), ChargeStatus::Failed, true, 'insufficient_funds'],
+            'expired card'       => [$decline('expired_card'), ChargeStatus::Failed, false, 'expired_card'],
+            'stolen card'        => [$decline('card_declined', 'stolen_card'), ChargeStatus::Failed, false, 'stolen_card'],
+            'authentication'     => [$decline('authentication_required', null, 'requires_action'), ChargeStatus::RequiresAction, false, 'authentication_required'],
+        ];
+
+        foreach ($cases as $name => [$body, $status, $retryable, $code]) {
+            $result = (new StripeCheckoutGateway(['save_payment_methods' => 1] + self::PARAMS, (new FakeHttpClient())->respond(402, $body)))->chargeSaved(self::charge());
+            self::assertSame([$status, $retryable, $code, 'pi_d1'], [$result->status, $result->retryable, $result->code, $result->reference], $name);
+        }
+
+        $invalid = (new StripeCheckoutGateway(['save_payment_methods' => 1] + self::PARAMS, new FakeHttpClient()))->chargeSaved(self::charge('not-a-reference'));
+        self::assertSame([ChargeStatus::Failed, false, 'invalid_saved_method'], [$invalid->status, $invalid->retryable, $invalid->code]);
+
+        foreach ([[500, ['error' => ['type' => 'api_error', 'message' => 'oops']]], [429, ['error' => ['type' => 'invalid_request_error', 'code' => 'rate_limit']]]] as [$httpStatus, $body]) {
+            try {
+                (new StripeCheckoutGateway(['save_payment_methods' => 1] + self::PARAMS, (new FakeHttpClient())->respond($httpStatus, $body)))->chargeSaved(self::charge());
+                self::fail('an unknown outcome must not be reported as a decline');
+            } catch (GatewayException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->expectException(GatewayException::class);
+        (new StripeCheckoutGateway(self::PARAMS, new FakeHttpClient()))->chargeSaved(self::charge());
+    }
+
+    public function testRenewalChargeIsVerifiedByItsPaymentIntent(): void
+    {
+        $intent = ['id' => 'pi_r1', 'object' => 'payment_intent', 'amount' => 29900, 'currency' => 'thb', 'livemode' => false, 'metadata' => ['payment_number' => 'JSM-P261210-AAAA']];
+        $cases  = [
+            ['succeeded', VerificationOutcome::Paid],
+            ['processing', VerificationOutcome::Pending],
+            ['requires_payment_method', VerificationOutcome::Failed],
+            ['canceled', VerificationOutcome::Failed],
+        ];
+
+        foreach ($cases as [$status, $outcome]) {
+            $http   = (new FakeHttpClient())->respond(200, ['status' => $status, 'amount_received' => $status === 'succeeded' ? 29900 : 0] + $intent);
+            $result = (new StripeCheckoutGateway(['save_payment_methods' => 1] + self::PARAMS, $http))->verifyPayment(self::context('pi_r1'));
+            self::assertSame('https://api.stripe.com/v1/payment_intents/pi_r1', $http->requests[0]['url']);
+            self::assertSame($outcome, $result->outcome, $status);
+        }
+
+        $this->expectException(GatewayException::class);
+        (new StripeCheckoutGateway(self::PARAMS, (new FakeHttpClient())->respond(200, ['status' => 'succeeded', 'livemode' => true] + $intent)))->verifyPayment(self::context('pi_r1'));
+    }
+
+    private static function charge(string $reference = 'cus_Abc123456|pm_Card98765'): SavedMethodCharge
+    {
+        return new SavedMethodCharge($reference, Money::of('299.00', 'THB'), 'jsm-renew-5-20270110080000-1', 'JSM-P1', 'JSM-000005', 'Gold Monthly renewal');
+    }
+
     // ------------------------------------------------------------------ webhooks
 
     public function testWebhookEventsAreClassified(): void
@@ -178,7 +290,11 @@ final class StripeCheckoutGatewayTest extends TestCase
         $gateway = new StripeCheckoutGateway(self::PARAMS, new FakeHttpClient());
 
         $payment = $gateway->handleWebhook(self::event('evt_1', 'checkout.session.completed', ['id' => 'cs_test_1', 'object' => 'checkout.session']));
-        self::assertSame([WebhookEvent::KIND_PAYMENT, 'cs_test_1', 'evt_1'], [$payment->kind, $payment->objectReference, $payment->eventId]);
+        self::assertSame([WebhookEvent::KIND_PAYMENT, 'cs_test_1', 'evt_1', null], [$payment->kind, $payment->objectReference, $payment->eventId, $payment->clientReference]);
+
+        $intent = $gateway->handleWebhook(self::event('evt_4', 'payment_intent.succeeded', ['id' => 'pi_r1', 'object' => 'payment_intent', 'metadata' => ['payment_number' => 'JSM-P1', 'jsm_renewal' => '1']]));
+        self::assertSame([WebhookEvent::KIND_PAYMENT, 'pi_r1', 'JSM-P1'], [$intent->kind, $intent->objectReference, $intent->clientReference], 'renewal charges can be linked by payment number');
+        self::assertNull($gateway->handleWebhook(self::event('evt_5', 'payment_intent.payment_failed', ['id' => 'pi_r2', 'object' => 'payment_intent', 'metadata' => ['payment_number' => 7]]))->clientReference);
 
         $refund = $gateway->handleWebhook(self::event('evt_2', 'refund.updated', ['id' => 're_1', 'object' => 'refund', 'status' => 'succeeded', 'amount' => 10000, 'currency' => 'thb']));
         self::assertSame([WebhookEvent::KIND_REFUND, 're_1', RefundResult::SUCCEEDED], [$refund->kind, $refund->objectReference, $refund->refund?->status]);
@@ -232,10 +348,10 @@ final class StripeCheckoutGatewayTest extends TestCase
         return new WebhookRequest($body, ['Stripe-Signature' => self::header($body, self::NOW, $secret)], new \DateTimeImmutable('@' . self::NOW));
     }
 
-    private static function context(?string $reference = null, string $latest = '+24 hours'): PaymentContext
+    private static function context(?string $reference = null, string $latest = '+24 hours', bool $save = false): PaymentContext
     {
         $now = new \DateTimeImmutable('@' . self::NOW);
 
-        return new PaymentContext(1, 'JSM-P261210-AAAA', str_repeat('k', 32), Money::of('299.00', 'THB'), 'JSM-000001', 'Gold Monthly', $now, $now->modify($latest), $reference, 'https://site.test/return', 'https://site.test/cancel', 'member@example.test');
+        return new PaymentContext(1, 'JSM-P261210-AAAA', str_repeat('k', 32), Money::of('299.00', 'THB'), 'JSM-000001', 'Gold Monthly', $now, $now->modify($latest), $reference, 'https://site.test/return', 'https://site.test/cancel', 'member@example.test', saveForRenewal: $save);
     }
 }

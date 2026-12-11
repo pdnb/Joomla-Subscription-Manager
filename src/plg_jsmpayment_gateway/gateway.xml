@@ -5,7 +5,7 @@
 	<creationDate>2026-12</creationDate>
 	<copyright>(C) 2026 JSM Project</copyright>
 	<license>GNU General Public License version 2 or later</license>
-	<version>1.4.0</version>
+	<version>1.5.0</version>
 	<description>PLG_JSMPAYMENT_GATEWAY_XML_DESCRIPTION</description>
 	<namespace path="src">Jsm\Plugin\JsmPayment\Gateway</namespace>
 	<files>
@@ -34,6 +34,10 @@
 				<field name="currencies" type="text" label="PLG_JSMPAYMENT_GATEWAY_FIELD_CURRENCIES" description="PLG_JSMPAYMENT_GATEWAY_FIELD_CURRENCIES_DESC" default="THB" filter="string" />
 				<field name="payment_method_types" type="text" label="PLG_JSMPAYMENT_GATEWAY_FIELD_METHOD_TYPES" description="PLG_JSMPAYMENT_GATEWAY_FIELD_METHOD_TYPES_DESC" default="" filter="string" />
 				<field name="session_minutes" type="number" label="PLG_JSMPAYMENT_GATEWAY_FIELD_SESSION_MINUTES" description="PLG_JSMPAYMENT_GATEWAY_FIELD_SESSION_MINUTES_DESC" default="60" min="30" max="1440" filter="integer" />
+				<field name="save_payment_methods" type="radio" layout="joomla.form.field.radio.switcher" label="PLG_JSMPAYMENT_GATEWAY_FIELD_SAVE_METHODS" description="PLG_JSMPAYMENT_GATEWAY_FIELD_SAVE_METHODS_DESC" default="0" filter="integer">
+					<option value="0">JNO</option>
+					<option value="1">JYES</option>
+				</field>
 				<field name="api_version" type="text" label="PLG_JSMPAYMENT_GATEWAY_FIELD_API_VERSION" description="PLG_JSMPAYMENT_GATEWAY_FIELD_API_VERSION_DESC" default="" filter="string" />
 			</fieldset>
 		</fields>

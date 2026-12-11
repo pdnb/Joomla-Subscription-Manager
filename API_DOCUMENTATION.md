@@ -1,4 +1,4 @@
-# API Documentation (v1.4.0)
+# API Documentation (v1.5.0)
 
 JSM has no public REST API. Its integration points are the payment webhook endpoint, the payment return
 page, a plugin event for payment gateways, and the PHP services inside the component.
@@ -100,15 +100,46 @@ Namespace `Jsm\Component\Jsm\Administrator\Payment`.
 | `configurationErrors(): array` | Language keys of missing or invalid settings; empty when usable. A method can't be published or used otherwise. |
 | `createPayment(PaymentContext): PaymentInstruction` | Starts a payment. Returns `redirect` (an https URL, provider reference), `instructions` or `qr` with display data, and an optional expiry. Throws `GatewayException`. |
 | `verifyPayment(PaymentContext): VerificationResult` | Authoritative status from the provider: `paid`, `pending`, `failed`, `expired` or `manual`, with provider reference, amount, charge reference and client reference. JSM compares these with the stored payment. |
-| `handleWebhook(WebhookRequest): WebhookEvent` | Authenticates the raw request (throws `WebhookRejectedException`) and classifies it as `payment`, `refund` (with a `RefundResult`) or `ignored`. It must not decide that a payment succeeded. |
+| `handleWebhook(WebhookRequest): WebhookEvent` | Authenticates the raw request (throws `WebhookRejectedException`) and classifies it as `payment`, `refund` (with a `RefundResult`) or `ignored`. It must not decide that a payment succeeded. From 1.5.0 it may set `clientReference` (the payment number the provider holds), used only to link an automatic charge that has no provider reference yet. |
 | `refund(RefundRequest): RefundResult` | `succeeded`, `pending` or `failed`, with the provider reference and amount. Throws `GatewayException`. |
 
 Value objects: `PaymentContext` (payment id and number, idempotency key, `Money` amount, order number,
-description, now, latest allowed expiry, provider reference, return and cancel URLs, payer email),
+description, now, latest allowed expiry, provider reference, return and cancel URLs, payer email,
+`saveForRenewal` (1.5.0)), `VerificationResult::savedMethodReference` (1.5.0),
 `PaymentInstruction`, `VerificationResult`, `WebhookRequest` (raw body, lower-cased headers, received time),
 `WebhookEvent`, `RefundRequest`, `RefundResult`. Outbound HTTP goes through the `HttpClient` interface
 (`JoomlaHttpClient` wraps Joomla's `HttpFactory` and refuses non-HTTPS URLs), so adapters are unit-tested with
 a fake client.
+
+## `RecurringGatewayInterface` (1.5.0)
+
+Extends `PaymentGatewayInterface` for gateways that can charge a saved payment method without the payer.
+
+| Method | Contract |
+|---|---|
+| `chargeSaved(SavedMethodCharge): ChargeResult` | Charges `savedMethodReference` (the opaque string the gateway returned as `VerificationResult::savedMethodReference`) for `amount`, sending `idempotencyKey` so a repeat can never charge twice. Returns `succeeded`, `processing`, `failed` or `requires_action` with the provider reference, the amount charged, the client reference, whether a retry may succeed, a code and message, and a reduced provider response. Throws `GatewayException` **only** when the outcome is unknown (network error, provider error); a decline is a result, not an exception. |
+
+JSM uses it only when `capabilities()->recurring` is true. When `PaymentContext::saveForRenewal` is set (the
+order's subscription has auto-renew on), `createPayment()` should ask the provider to keep the method, and
+`verifyPayment()` of the paid payment should return its reference. `verifyPayment()` must also accept the
+reference returned by `chargeSaved()` to settle processing charges. Never return or store card data.
+
+## Scheduled task routines
+
+`plg_task_jsm` advertises the routines below (`onTaskOptionsList`) and runs them through
+`AutomationService::run($routine, ?$batch, $trigger)`. Each returns Joomla's task status OK, or KNOCKOUT when
+the routine failed; the log line carries the counts.
+
+| Routine id | Service call | Summary keys |
+|---|---|---|
+| `jsm.subscriptions.expire` | `subscriptions()->processLifecycle(grace, batch, 'ended')` | `grace`, `expired`, `cancelled` |
+| `jsm.subscriptions.grace` | `subscriptions()->processLifecycle(grace, batch, 'grace')` | `expired` |
+| `jsm.renewals.reminders` | `renewals()->sendReminders(batch)` | `considered`, `queued` |
+| `jsm.renewals.orders` | `renewals()->issueOrders(batch)` | `issued`, `announced`, `skipped` |
+| `jsm.renewals.charge` | `renewals()->chargeDue(batch)` | `charged`, `processing`, `retry_scheduled`, `stopped`, `deferred`, `skipped`, `errors` |
+| `jsm.payments.cleanup` | `payments()->expireDue()`, `orders()->expireDue()`, `taskRunner()->prune()` | `payments_expired`, `orders_expired`, `runs_pruned` |
+| `jsm.notifications.send` | `notifications()->send(batch)` | `sent`, `failed`, `abandoned` |
+| `jsm.notifications.retry` | `notifications()->retryFailed(batch)` | `sent`, `failed`, `abandoned` |
 
 ## Services
 
@@ -121,6 +152,10 @@ a fake client.
 | `webhooks()` → `WebhookService` | `receive($provider, WebhookRequest): array{status, message}` |
 | `access()` → `SubscriptionAccessService` | `hasActiveSubscription($userId, ?$planId)`, `canAccessPlan()`, `getUserPlans()`, `getUserEntitlements()` → `{plans, resources: {article, category, menu, module, download}}`, `getResourceRestriction(ResourceType, $id, ?$categoryId)` → `?Restriction`, `canAccessResource($userId, ResourceType, $id, $bypass, ?$categoryId)` → `AccessDecision{granted, reason, restriction}` |
 | `accessRules()` → `AccessRuleService` | `get()`, `save($input, $actorId, $id)`, `delete()`, `planIds($type, $id)` |
+| `renewals()` → `RenewalService` | `renewalMode($sub)` (`automatic`/`manual`), `sendReminders()`, `issueOrders()`, `chargeDue()`, `attempts($subId)`, `recentAttempts()`, static `reminderThreshold($daysLeft, $thresholds)` |
+| `notifications()` → `NotificationService` | `subscriptionEvent(NotificationEvent, $subId, $dedupe, $tags, $dateTags)`, `orderEvent()`, `paymentEvent()`, `adminSubscriptionEvent($orderId)`, `send()`, `retryFailed()`, `requeue($id)`, `get()`, `forRelated($type, $id)`, static `backoffMinutes($attempt)` |
+| `automation()` → `AutomationService` | `run($routine, ?$batch, $trigger)` → `{run_id, status, summary, error}`; `ROUTINES` |
+| `taskRunner()` → `TaskRunner` | `run($routine, $trigger, Closure)`, `lastRuns()`, `recent()`, `prune()` |
 | `downloads()` → `DownloadService` | `get()`, `save($input, ?$file, $actorId, $id)`, `delete()`, `listForUser($userId, $bypass)`, `authorize($token, $userId, $bypass, $ip, $userAgent)`, `logs()` |
 
 `reconcile()` and `applyVerification()` return `fulfilled`, `already`, `unapplied`, `late`, `mismatch` or

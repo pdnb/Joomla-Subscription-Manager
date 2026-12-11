@@ -18,6 +18,27 @@
 		<field name="invoice_number_prefix" type="text" label="COM_JSM_CONFIG_INVOICE_PREFIX"
 			default="INV" maxlength="8" pattern="[A-Z0-9]{1,8}" filter="string" validate="regex" />
 	</fieldset>
+	<fieldset name="renewals" label="COM_JSM_CONFIG_RENEWALS" description="COM_JSM_CONFIG_RENEWALS_DESC">
+		<field name="reminder_days" type="text" label="COM_JSM_CONFIG_REMINDER_DAYS"
+			description="COM_JSM_CONFIG_REMINDER_DAYS_DESC" default="7,1" maxlength="30" pattern="[0-9, ]*" filter="string" validate="regex" />
+		<field name="renewal_retry_days" type="text" label="COM_JSM_CONFIG_RETRY_DAYS"
+			description="COM_JSM_CONFIG_RETRY_DAYS_DESC" default="1,3" maxlength="40" pattern="[0-9, ]*" filter="string" validate="regex" />
+		<field name="charge_lead_hours" type="number" label="COM_JSM_CONFIG_CHARGE_LEAD_HOURS"
+			description="COM_JSM_CONFIG_CHARGE_LEAD_HOURS_DESC" default="24" min="0" max="168" filter="integer" />
+	</fieldset>
+	<fieldset name="notifications" label="COM_JSM_CONFIG_NOTIFICATIONS" description="COM_JSM_CONFIG_NOTIFICATIONS_DESC">
+		<field name="notifications_enabled" type="radio" layout="joomla.form.field.radio.switcher" label="COM_JSM_CONFIG_NOTIFICATIONS_ENABLED"
+			description="COM_JSM_CONFIG_NOTIFICATIONS_ENABLED_DESC" default="1" filter="integer">
+			<option value="0">JNO</option>
+			<option value="1">JYES</option>
+		</field>
+		<field name="admin_notification_emails" type="text" label="COM_JSM_CONFIG_ADMIN_EMAILS"
+			description="COM_JSM_CONFIG_ADMIN_EMAILS_DESC" default="" maxlength="1000" filter="string" />
+		<field name="email_site_url" type="url" label="COM_JSM_CONFIG_EMAIL_SITE_URL"
+			description="COM_JSM_CONFIG_EMAIL_SITE_URL_DESC" default="" filter="url" validate="url" scheme="http,https" />
+		<field name="notification_max_attempts" type="number" label="COM_JSM_CONFIG_NOTIFICATION_ATTEMPTS"
+			description="COM_JSM_CONFIG_NOTIFICATION_ATTEMPTS_DESC" default="5" min="1" max="20" filter="integer" />
+	</fieldset>
 	<fieldset name="dashboard" label="COM_JSM_CONFIG_DASHBOARD">
 		<field name="dashboard_upcoming_days" type="number" label="COM_JSM_CONFIG_UPCOMING_DAYS"
 			default="14" min="1" max="365" filter="integer" />

@@ -26,13 +26,44 @@ final class Settings
         public readonly int $maxRenewalAttempts = 3,
         public readonly string $privateStoragePath = '',
         public readonly int $slipMaxKb = 5120,
-        public readonly int $downloadMaxMb = 200
+        public readonly int $downloadMaxMb = 200,
+        /** @var list<int> days before the end date, largest first */
+        public readonly array $reminderDays = [7, 1],
+        /** @var list<int> days to wait before automatic charge retry 1, 2, … (the last value repeats) */
+        public readonly array $retryDays = [1, 3],
+        public readonly bool $notificationsEnabled = true,
+        public readonly int $notificationMaxAttempts = 5,
+        /** @var list<string> */
+        public readonly array $adminEmails = [],
+        /** Absolute site URL used for links in e-mails sent by scheduled tasks (no request host there). */
+        public readonly string $siteUrl = '',
+        public readonly string $siteName = '',
+        public readonly string $siteTimezone = 'UTC',
+        public readonly string $siteLanguage = 'en-GB',
+        /** Automatic charges run this many hours before next_billing_at, so the renewal is paid before access ends. */
+        public readonly int $chargeLeadHours = 24
     ) {
     }
 
-    public static function fromParams(Registry $params): self
+    /** Wait before automatic charge retry number $retry (1 = first retry). */
+    public function retryDelayDays(int $retry): int
     {
-        return self::fromArray($params->toArray());
+        if ($this->retryDays === []) {
+            return 1;
+        }
+
+        return $this->retryDays[min(max($retry, 1), \count($this->retryDays)) - 1];
+    }
+
+    /** @param array{sitename?: string, offset?: string, live_site?: string, language?: string} $site Joomla global configuration values */
+    public static function fromParams(Registry $params, array $site = []): self
+    {
+        return self::fromArray($params->toArray() + array_filter([
+            '_sitename' => $site['sitename'] ?? null,
+            '_offset'   => $site['offset'] ?? null,
+            '_live_site' => $site['live_site'] ?? null,
+            '_language' => $site['language'] ?? null,
+        ], static fn ($v): bool => $v !== null && $v !== ''));
     }
 
     /** @param array<string, mixed> $params */
@@ -56,8 +87,75 @@ final class Settings
             self::clamp((int) $get('max_renewal_attempts', 3), 1, 10),
             $storage,
             self::clamp((int) $get('slip_max_size_kb', 5120), 100, 20480),
-            self::clamp((int) $get('download_max_size_mb', 200), 1, 2048)
+            self::clamp((int) $get('download_max_size_mb', 200), 1, 2048),
+            array_reverse(self::intList($get('reminder_days', '7,1'), 1, 60, 5)),
+            self::intList($get('renewal_retry_days', '1,3'), 1, 30, 9, false),
+            (int) $get('notifications_enabled', 1) === 1,
+            self::clamp((int) $get('notification_max_attempts', 5), 1, 20),
+            self::emails($get('admin_notification_emails', '')),
+            self::siteUrl($get('email_site_url', '') ?: $get('_live_site', '')),
+            mb_substr(trim($get('_sitename', '')), 0, 200),
+            self::timezone($get('_offset', 'UTC')),
+            preg_match('/^[a-z]{2,3}-[A-Z]{2}$/', $get('_language', 'en-GB')) ? $get('_language', 'en-GB') : 'en-GB',
+            self::clamp((int) $get('charge_lead_hours', 24), 0, 168)
         );
+    }
+
+    /**
+     * "7, 1" -> [1, 7]: integers within range, unique and sorted ascending (or in the given order), at most $max.
+     *
+     * @return list<int>
+     */
+    public static function intList(string $value, int $min, int $maxValue, int $max, bool $sort = true): array
+    {
+        $out = [];
+
+        foreach (preg_split('/[\s,;]+/', $value) ?: [] as $part) {
+            if ($part !== '' && ctype_digit($part)) {
+                $n = (int) $part;
+
+                if ($n >= $min && $n <= $maxValue && ($sort ? !\in_array($n, $out, true) : true)) {
+                    $out[] = $n;
+                }
+            }
+        }
+
+        if ($sort) {
+            sort($out);
+        }
+
+        return \array_slice($out, 0, $max);
+    }
+
+    /** @return list<string> */
+    private static function emails(string $value): array
+    {
+        $out = [];
+
+        foreach (preg_split('/[\s,;]+/', $value) ?: [] as $part) {
+            if ($part !== '' && filter_var($part, FILTER_VALIDATE_EMAIL) && !\in_array(strtolower($part), $out, true)) {
+                $out[] = strtolower($part);
+            }
+        }
+
+        return \array_slice($out, 0, 10);
+    }
+
+    /** Only http(s) URLs without query or fragment; trailing slash removed. */
+    private static function siteUrl(string $value): string
+    {
+        $value = trim($value);
+
+        if ($value === '' || !preg_match('#^https?://[^\s/?\#]+(/[^\s?\#]*)?$#i', $value)) {
+            return '';
+        }
+
+        return rtrim($value, '/');
+    }
+
+    private static function timezone(string $value): string
+    {
+        return \in_array($value, \DateTimeZone::listIdentifiers(), true) ? $value : 'UTC';
     }
 
     private static function clamp(int $value, int $min, int $max): int

@@ -31,6 +31,15 @@ class HtmlView extends BaseHtmlView
 
     protected bool $canManage = false;
 
+    /** automatic | manual */
+    protected string $renewalMode = 'manual';
+
+    /** @var list<object> */
+    protected array $attempts = [];
+
+    /** @var list<object> */
+    protected array $notifications = [];
+
     public function display($tpl = null): void
     {
         try {
@@ -39,7 +48,12 @@ class HtmlView extends BaseHtmlView
             throw new GenericDataException(Text::_('COM_JSM_ERROR_SUBSCRIPTION_NOT_FOUND'), 404);
         }
 
-        $this->canManage = $this->getCurrentUser()->authorise('jsm.subscription.manage', 'com_jsm');
+        $services            = Services::get();
+        $subId               = (int) $this->detail['subscription']->id;
+        $this->renewalMode   = $services->renewals()->renewalMode($this->detail['subscription']);
+        $this->attempts      = $services->renewals()->attempts($subId);
+        $this->notifications = $services->notifications()->forRelated('subscription', $subId);
+        $this->canManage     = $this->getCurrentUser()->authorise('jsm.subscription.manage', 'com_jsm');
         $this->getDocument()->getWebAssetManager()->useStyle('com_jsm.admin');
 
         ToolbarHelper::title(Text::sprintf('COM_JSM_SUBSCRIPTION_DETAIL', (int) $this->detail['subscription']->id), 'refresh');

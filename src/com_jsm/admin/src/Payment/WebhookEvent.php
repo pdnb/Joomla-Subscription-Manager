@@ -24,7 +24,13 @@ final class WebhookEvent
         public readonly string $eventType,
         public readonly string $kind,
         public readonly ?string $objectReference = null,
-        public readonly ?RefundResult $refund = null
+        public readonly ?RefundResult $refund = null,
+        /**
+         * The payment number the provider holds for the object, when the event carries one (1.5.0). Used only to
+         * link an automatic renewal charge whose provider reference JSM never received; the payment is still
+         * verified with the provider before anything changes.
+         */
+        public readonly ?string $clientReference = null
     ) {
     }
 }

@@ -35,6 +35,11 @@ return new class () implements InstallerScriptInterface {
      */
     public function uninstall(InstallerAdapter $adapter): bool
     {
+        // Mail templates are configuration, not history: they go with the component (all languages).
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $db->setQuery(
+            $db->createQuery()->delete($db->quoteName('#__mail_templates'))->where($db->quoteName('extension') . ' = ' . $db->quote('com_jsm'))
+        )->execute();
         Factory::getApplication()->enqueueMessage(Text::_('COM_JSM_UNINSTALL_DATA_RETAINED'), 'warning');
 
         return true;
@@ -70,6 +75,8 @@ return new class () implements InstallerScriptInterface {
     private const INDEX_REPAIRS = [
         // [table, index name, ALTER clause] — added in 1.1.0
         ['#__jsm_plans', 'idx_catalog', 'ADD INDEX `idx_catalog` (`state`, `access`, `language`, `ordering`)'],
+        // added in 1.5.0
+        ['#__jsm_notifications', 'idx_related', 'ADD INDEX `idx_related` (`related_type`, `related_id`)'],
     ];
 
     private const COLUMN_REPAIRS = [
@@ -91,15 +98,47 @@ return new class () implements InstallerScriptInterface {
         ],
         ['#__jsm_transactions', 'note', 'ADD COLUMN `note` varchar(500) DEFAULT NULL AFTER `idempotency_key`'],
         ['#__jsm_transactions', 'modified', 'ADD COLUMN `modified` datetime DEFAULT NULL AFTER `created`'],
+        // added in 1.5.0
+        ['#__jsm_notifications', 'locked_until', "ADD COLUMN `locked_until` datetime DEFAULT NULL COMMENT 'Claimed by a sender until then (crash-safe)' AFTER `next_attempt_at`"],
+        ['#__jsm_notifications', 'modified', 'ADD COLUMN `modified` datetime DEFAULT NULL AFTER `created`'],
     ];
+
+    /**
+     * com_mails templates (template id suffix => tags), registered on install and update, removed on uninstall.
+     * Mirrors Domain\NotificationEvent; tests/Unit/RenewalDomainTest keeps the two in step.
+     */
+    private const TEMPLATES = [
+        'new_subscription'        => ['plan', 'member_email', 'order_number', 'amount'],
+        'order_created'           => ['plan', 'order_number', 'amount', 'pay_until'],
+        'renewal_order'           => ['plan', 'order_number', 'amount', 'end_date', 'pay_until'],
+        'payment_pending'         => ['plan', 'payment_number', 'amount'],
+        'payment_confirmed'       => ['plan', 'payment_number', 'amount'],
+        'payment_rejected'        => ['plan', 'payment_number', 'amount', 'reason'],
+        'subscription_activated'  => ['plan', 'start_date', 'end_date'],
+        'subscription_renewed'    => ['plan', 'end_date'],
+        'renewal_reminder_manual' => ['plan', 'end_date', 'days'],
+        'renewal_reminder_auto'   => ['plan', 'end_date', 'days', 'amount'],
+        'grace_started'           => ['plan', 'end_date', 'grace_end'],
+        'subscription_expired'    => ['plan', 'end_date'],
+        'subscription_cancelled'  => ['plan', 'end_date'],
+        'payment_failed'          => ['plan', 'amount', 'reason', 'retry_date'],
+        'auto_renew_stopped'      => ['plan', 'amount', 'reason', 'end_date'],
+    ];
+
+    private const COMMON_TAGS = ['name', 'username', 'sitename', 'siteurl', 'link'];
 
     public function postflight(string $type, InstallerAdapter $adapter): bool
     {
-        if ($type !== 'install' && $type !== 'discover_install') {
+        if ($type === 'uninstall') {
             return true;
         }
 
         $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $this->registerMailTemplates($db);
+
+        if ($type !== 'install' && $type !== 'discover_install') {
+            return true;
+        }
 
         foreach (self::COLUMN_REPAIRS as [$table, $column, $alter]) {
             $exists = $db->setQuery(
@@ -122,5 +161,35 @@ return new class () implements InstallerScriptInterface {
         }
 
         return true;
+    }
+    /**
+     * Adds missing templates (INSERT IGNORE keeps an administrator's edits and language variants) and refreshes the
+     * tag list of the default rows, so tags added by an upgrade become available in the editor.
+     */
+    private function registerMailTemplates(DatabaseInterface $db): void
+    {
+        foreach (self::TEMPLATES as $suffix => $tags) {
+            $key    = strtoupper($suffix);
+            $params = (string) json_encode(['tags' => array_merge(self::COMMON_TAGS, $tags)]);
+            $db->setQuery(
+                'INSERT IGNORE INTO ' . $db->quoteName('#__mail_templates')
+                . ' (template_id, extension, language, subject, body, htmlbody, attachments, params) VALUES ('
+                . implode(', ', [
+                    $db->quote('com_jsm.' . $suffix),
+                    $db->quote('com_jsm'),
+                    $db->quote(''),
+                    $db->quote('COM_JSM_MAIL_' . $key . '_SUBJECT'),
+                    $db->quote('COM_JSM_MAIL_' . $key . '_BODY'),
+                    $db->quote(''),
+                    $db->quote(''),
+                    $db->quote($params),
+                ]) . ')'
+            )->execute();
+            $db->setQuery(
+                $db->createQuery()->update($db->quoteName('#__mail_templates'))
+                    ->set($db->quoteName('params') . ' = ' . $db->quote($params))
+                    ->where([$db->quoteName('template_id') . ' = ' . $db->quote('com_jsm.' . $suffix), $db->quoteName('language') . ' = ' . $db->quote('')])
+            )->execute();
+        }
     }
 };

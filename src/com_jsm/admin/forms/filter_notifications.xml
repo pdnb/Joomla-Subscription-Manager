@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fields name="filter">
+		<field name="search" type="text" inputmode="search" label="COM_JSM_FILTER_SEARCH_NOTIFICATIONS" hint="JSEARCH_FILTER" />
+		<field name="status" type="list" label="JSTATUS" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_NOTIFICATION_STATUS</option>
+			<option value="queued">COM_JSM_NOTIFICATION_STATUS_QUEUED</option>
+			<option value="sending">COM_JSM_NOTIFICATION_STATUS_SENDING</option>
+			<option value="sent">COM_JSM_NOTIFICATION_STATUS_SENT</option>
+			<option value="failed">COM_JSM_NOTIFICATION_STATUS_FAILED</option>
+			<option value="abandoned">COM_JSM_NOTIFICATION_STATUS_ABANDONED</option>
+			<option value="skipped">COM_JSM_NOTIFICATION_STATUS_SKIPPED</option>
+		</field>
+		<field name="event" type="list" label="COM_JSM_HEADING_EVENT" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_NOTIFICATION_EVENT</option>
+			<option value="new_subscription">COM_JSM_MAIL_NEW_SUBSCRIPTION_TITLE</option>
+			<option value="order_created">COM_JSM_MAIL_ORDER_CREATED_TITLE</option>
+			<option value="renewal_order">COM_JSM_MAIL_RENEWAL_ORDER_TITLE</option>
+			<option value="payment_pending">COM_JSM_MAIL_PAYMENT_PENDING_TITLE</option>
+			<option value="payment_confirmed">COM_JSM_MAIL_PAYMENT_CONFIRMED_TITLE</option>
+			<option value="payment_rejected">COM_JSM_MAIL_PAYMENT_REJECTED_TITLE</option>
+			<option value="subscription_activated">COM_JSM_MAIL_SUBSCRIPTION_ACTIVATED_TITLE</option>
+			<option value="subscription_renewed">COM_JSM_MAIL_SUBSCRIPTION_RENEWED_TITLE</option>
+			<option value="renewal_reminder_manual">COM_JSM_MAIL_RENEWAL_REMINDER_MANUAL_TITLE</option>
+			<option value="renewal_reminder_auto">COM_JSM_MAIL_RENEWAL_REMINDER_AUTO_TITLE</option>
+			<option value="grace_started">COM_JSM_MAIL_GRACE_STARTED_TITLE</option>
+			<option value="subscription_expired">COM_JSM_MAIL_SUBSCRIPTION_EXPIRED_TITLE</option>
+			<option value="subscription_cancelled">COM_JSM_MAIL_SUBSCRIPTION_CANCELLED_TITLE</option>
+			<option value="payment_failed">COM_JSM_MAIL_PAYMENT_FAILED_TITLE</option>
+			<option value="auto_renew_stopped">COM_JSM_MAIL_AUTO_RENEW_STOPPED_TITLE</option>
+		</field>
+	</fields>
+	<fields name="list">
+		<field name="fullordering" type="list" label="JGLOBAL_SORT_BY" class="js-select-submit-on-change" default="n.id DESC" validate="options">
+			<option value="">JGLOBAL_SORT_BY</option>
+			<option value="n.created DESC">COM_JSM_SORT_CREATED_DESC</option>
+			<option value="n.created ASC">COM_JSM_SORT_CREATED_ASC</option>
+			<option value="n.id ASC">JGRID_HEADING_ID_ASC</option>
+			<option value="n.id DESC">JGRID_HEADING_ID_DESC</option>
+		</field>
+		<field name="limit" type="limitbox" label="JGLOBAL_LIST_LIMIT" default="25" class="js-select-submit-on-change" />
+	</fields>
+</form>

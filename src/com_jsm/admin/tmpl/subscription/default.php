@@ -36,6 +36,7 @@ $row  = static fn (string $label, string $html): string => '<dt class="col-5">' 
                     <?php if ($s->trial_end) : ?><?php echo $row('COM_JSM_TRIAL_END', $date($s->trial_end)); ?><?php endif; ?>
                     <?php if ($s->grace_end) : ?><?php echo $row('COM_JSM_GRACE_END', $date($s->grace_end)); ?><?php endif; ?>
                     <?php echo $row('COM_JSM_FIELD_AUTO_RENEW', Text::_('COM_JSM_AUTORENEW_' . strtoupper((string) $s->auto_renew_status))); ?>
+                    <?php if ($s->auto_renew_status === 'active') : ?><?php echo $row('COM_JSM_RENEWAL_MODE', Text::_('COM_JSM_RENEWAL_MODE_' . strtoupper($this->renewalMode))); ?><?php endif; ?>
                     <?php if ($s->next_billing_at) : ?><?php echo $row('COM_JSM_NEXT_BILLING', $date($s->next_billing_at)); ?><?php endif; ?>
                     <?php if ((int) $s->cancel_at_period_end === 1) : ?><?php echo $row('COM_JSM_CANCELLATION', Text::_('COM_JSM_CANCELS_AT_PERIOD_END')); ?><?php endif; ?>
                     <?php echo $row('COM_JSM_RENEWALS', (string) (int) $s->renewal_count); ?>
@@ -98,6 +99,52 @@ $row  = static fn (string $label, string $html): string => '<dt class="col-5">' 
                     </table>
                 <?php endif; ?>
             </div>
+
+            <?php if ($this->attempts !== []) : ?>
+                <div class="card mb-3">
+                    <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_('COM_JSM_AUTOMATION_ATTEMPTS'); ?></h2></div>
+                    <table class="table table-sm mb-0">
+                        <thead><tr>
+                            <th scope="col"><?php echo Text::_('COM_JSM_HEADING_DATE'); ?></th>
+                            <th scope="col"><?php echo Text::_('COM_JSM_HEADING_ATTEMPT'); ?></th>
+                            <th scope="col"><?php echo Text::_('JSTATUS'); ?></th>
+                            <th scope="col"><?php echo Text::_('COM_JSM_HEADING_DETAILS'); ?></th>
+                        </tr></thead>
+                        <tbody>
+                        <?php foreach ($this->attempts as $a) : ?>
+                            <tr>
+                                <td><?php echo $date($a->created); ?></td>
+                                <td><?php echo (int) $a->attempt_no; ?> · <?php echo $this->escape((string) $a->provider); ?></td>
+                                <td><?php echo JsmHtml::statusBadge((string) $a->status, Text::_('COM_JSM_CHARGE_STATUS_' . strtoupper((string) $a->status))); ?></td>
+                                <td class="small"><?php echo $this->escape(trim((string) $a->error_code . ' ' . (string) $a->message)); ?><?php if ($a->provider_reference) : ?> <code><?php echo $this->escape((string) $a->provider_reference); ?></code><?php endif; ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($this->notifications !== []) : ?>
+                <div class="card mb-3">
+                    <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_('COM_JSM_NOTIFICATIONS_TITLE'); ?></h2></div>
+                    <table class="table table-sm mb-0">
+                        <thead><tr>
+                            <th scope="col"><?php echo Text::_('COM_JSM_HEADING_DATE'); ?></th>
+                            <th scope="col"><?php echo Text::_('COM_JSM_HEADING_EVENT'); ?></th>
+                            <th scope="col"><?php echo Text::_('JSTATUS'); ?></th>
+                        </tr></thead>
+                        <tbody>
+                        <?php foreach ($this->notifications as $n) : ?>
+                            <tr>
+                                <td><?php echo $date($n->created); ?></td>
+                                <td><?php echo Text::_('COM_JSM_MAIL_' . strtoupper((string) $n->event) . '_TITLE'); ?></td>
+                                <td><?php echo JsmHtml::statusBadge((string) $n->status, Text::_('COM_JSM_NOTIFICATION_STATUS_' . strtoupper((string) $n->status))); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
 
             <div class="card mb-3">
                 <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_('COM_JSM_MEMBER_HISTORY'); ?></h2></div>

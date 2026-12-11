@@ -1,5 +1,72 @@
 # Changelog
 
+## [1.5.0] - 2026-12-11 (Phase 6: renewals, scheduled tasks and notifications)
+
+### Added
+- **plg_task_jsm** (new, installed and enabled): eight Joomla Scheduled Tasks routines: *Check expired
+  subscriptions*, *Process grace period*, *Send renewal reminders*, *Create renewal orders*, *Process automatic
+  renewal charges*, *Clean expired payment sessions*, *Send notifications* and *Retry failed notifications*,
+  each with an optional batch size. They run from Joomla's scheduler (lazy, web cron or
+  `php cli/joomla.php scheduler:run`) and never depend on member traffic.
+- **Task runner**: every run takes a per-routine MySQL lock (a parallel run is skipped, not doubled), is
+  recorded in `#__jsm_task_runs` with its trigger (scheduler, cli, admin), counts and error, and is audited
+  when it failed or changed something. Runs older than 90 days are pruned by the cleanup routine.
+- **Manual and automatic renewal are separate paths.** A subscription renews *automatically* only when
+  auto-renew is on, a payment method reference was saved at checkout, and that method's gateway supports
+  off-session charges; otherwise it renews *manually*: JSM issues the renewal order, e-mails it, and the
+  member pays by bank transfer, PromptPay or card. Bank transfer and PromptPay are always manual.
+  Auto-renew status stays separate from subscription status; the admin subscription page shows the mode.
+- **Automatic charging** (`RecurringGatewayInterface::chargeSaved`): charged `charge_lead_hours` before the end
+  date; each attempt is a row in `#__jsm_charge_attempts` with a deterministic idempotency key
+  (`jsm-renew-<sub>-<period end>-<n>`), so a repeated or crashed run can never charge twice. A provider that
+  does not answer, or whose plugin is disabled meanwhile, is asked again with the same key for 20 hours, then
+  counted as a failed attempt; a `payment_intent.*` webhook naming the payment number settles it meanwhile, or
+  is kept as an unapplied charge for refund if it comes later. Processing charges are checked, never repeated.
+- **Retry policy**: declines are retried after `renewal_retry_days` (default 1, 3 days; the last value
+  repeats) up to *Maximum automatic charge attempts* per period. A permanent decline (expired, lost or stolen
+  card, …), a bank asking the member to authenticate, or the last failed attempt stops auto-renew, deletes
+  the saved reference and asks the member to pay the open renewal order.
+- **Stripe adapter**: option *Save payment methods for automatic renewal*. Checkout then sets
+  `setup_future_usage=off_session` (only for auto-renewing orders) and JSM keeps only
+  `customer|payment_method` ids; renewals are off-session PaymentIntents with an `Idempotency-Key`;
+  `payment_intent.*` webhooks are accepted.
+- **Notifications**: 15 Joomla Mail Templates (*System → Mail Templates*, filter JSM), editable per language,
+  English and Thai texts: new subscription (administrators), order created, renewal order, payment pending,
+  confirmed, rejected, subscription activated, renewed, renewal reminder (manual and automatic variants),
+  grace period started, expired, cancelled, automatic payment failed, automatic renewal stopped.
+- **Notification queue** (outbox): e-mails are queued in the same transaction as the business change, with a
+  unique dedupe key per event, and sent by the scheduled task in the recipient's language and time zone
+  (dates read "2027-01-10 15:00 (UTC+07:00)"). Failures back off 5 minutes doubling to a day, then are
+  abandoned after *Delivery attempts per e-mail*. Blocked users and invalid addresses are skipped.
+- **Renewal reminders** once per threshold (`reminder_days`, default 7 and 1 days); a late run sends only the
+  nearest one; none after cancelling at period end.
+- Admin **Notifications** (history with status, attempts, last error, filters; *Send again* for failed,
+  abandoned or skipped e-mails) and **Automation** (routines with their Joomla scheduled task, next and last
+  run, *Run now*, recent runs, automatic charge attempts). Subscription page lists its charge attempts and
+  e-mails.
+- Options: reminder days, retry schedule, charge lead hours, e-mail on/off, administrator addresses, site URL
+  for links in e-mails sent from the command line, delivery attempts.
+- `WebhookEvent::clientReference` (optional): gateways may report the payment number an event refers to.
+- Schema 1.5.0: `#__jsm_charge_attempts`, `#__jsm_task_runs`; `#__jsm_notifications` gains `locked_until`,
+  `modified` and a related-record index.
+- Tests: 271 unit and integration tests (renewal automation, retry policy, notification delivery, template
+  parity, Stripe off-session charges); install test runs every routine twice through Joomla's
+  `scheduler:run` (153 checks); live test gains 16 Phase 6 checks over HTTP (182).
+
+### Changed
+- Renewal orders stay payable until the grace period ends instead of the 72-hour unpaid-order expiry, so a
+  manual renewal order is not cancelled and re-issued while the member still has access.
+- *Maximum Renewal Attempts* now limits automatic charge attempts per billing period (it was not enforced
+  before).
+- Turning auto-renew off, or an administrator changing it, deletes the saved payment method reference.
+
+### Security
+- No card data is stored or sent through JSM; only provider ids. A charge with an unknown outcome is never
+  reported as a decline, and while it is unconfirmed the member is told a payment is in progress instead of
+  being able to cancel it and pay twice.
+- Every e-mail tag is escaped in HTML mail; the administrator actions (*Run now*, *Send again*) need *Manage
+  Subscriptions* and a CSRF token and are audited.
+
 ## [1.4.0] - 2026-12-11 (Phase 5: access control and content restriction)
 
 ### Added

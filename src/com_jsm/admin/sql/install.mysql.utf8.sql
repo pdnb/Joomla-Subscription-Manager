@@ -379,6 +379,46 @@ CREATE TABLE IF NOT EXISTS `#__jsm_download_logs` (
   CONSTRAINT `fk_jsm_download_logs_download` FOREIGN KEY (`download_id`) REFERENCES `#__jsm_downloads` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `#__jsm_charge_attempts` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `subscription_id` int unsigned NOT NULL,
+  `period_end` datetime NOT NULL COMMENT 'Subscription end_date this renewal cycle belongs to (UTC)',
+  `attempt_no` smallint unsigned NOT NULL,
+  `order_id` int unsigned NOT NULL,
+  `payment_id` int unsigned DEFAULT NULL,
+  `provider` varchar(50) NOT NULL,
+  `idempotency_key` varchar(64) NOT NULL COMMENT 'Sent to the provider; a re-run reuses it',
+  `status` varchar(32) NOT NULL DEFAULT 'pending' COMMENT 'pending|processing|succeeded|failed|requires_action|error',
+  `retryable` tinyint NOT NULL DEFAULT 0,
+  `error_code` varchar(64) DEFAULT NULL,
+  `message` varchar(500) DEFAULT NULL,
+  `provider_reference` varchar(191) DEFAULT NULL,
+  `provider_response` text COMMENT 'Sanitised provider fields (JSON)',
+  `created` datetime NOT NULL,
+  `modified` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_cycle_attempt` (`subscription_id`, `period_end`, `attempt_no`),
+  UNIQUE KEY `idx_idempotency` (`idempotency_key`),
+  KEY `idx_status` (`status`, `modified`),
+  KEY `idx_order` (`order_id`),
+  CONSTRAINT `fk_jsm_charge_attempts_subscription` FOREIGN KEY (`subscription_id`) REFERENCES `#__jsm_subscriptions` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_jsm_charge_attempts_order` FOREIGN KEY (`order_id`) REFERENCES `#__jsm_orders` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_jsm_charge_attempts_payment` FOREIGN KEY (`payment_id`) REFERENCES `#__jsm_payments` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `#__jsm_task_runs` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `routine` varchar(64) NOT NULL,
+  `trigger_source` varchar(16) NOT NULL DEFAULT 'scheduler' COMMENT 'scheduler|admin|cli',
+  `status` varchar(16) NOT NULL DEFAULT 'running' COMMENT 'running|ok|failed|skipped',
+  `summary` text COMMENT 'JSON counts',
+  `error` varchar(1000) DEFAULT NULL,
+  `started` datetime NOT NULL,
+  `finished` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_routine_started` (`routine`, `started`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `#__jsm_invoices` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `invoice_number` varchar(32) NOT NULL,
@@ -415,17 +455,20 @@ CREATE TABLE IF NOT EXISTS `#__jsm_notifications` (
   `language` char(7) NOT NULL DEFAULT '*',
   `recipient` varchar(255) NOT NULL,
   `data` mediumtext COMMENT 'JSON template tag data',
-  `status` varchar(16) NOT NULL DEFAULT 'queued' COMMENT 'queued|sent|failed|abandoned',
+  `status` varchar(16) NOT NULL DEFAULT 'queued' COMMENT 'queued|sending|sent|failed|abandoned|skipped',
   `attempts` smallint unsigned NOT NULL DEFAULT 0,
   `last_error` varchar(1000) DEFAULT NULL,
   `next_attempt_at` datetime DEFAULT NULL,
+  `locked_until` datetime DEFAULT NULL COMMENT 'Claimed by a sender until then (crash-safe)',
   `sent_at` datetime DEFAULT NULL,
   `dedupe_key` varchar(191) NOT NULL COMMENT 'Prevents duplicate notifications for one event',
   `related_type` varchar(32) DEFAULT NULL,
   `related_id` int unsigned DEFAULT NULL,
   `created` datetime NOT NULL,
+  `modified` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_dedupe` (`dedupe_key`),
+  KEY `idx_related` (`related_type`, `related_id`),
   KEY `idx_status_next` (`status`, `next_attempt_at`),
   KEY `idx_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;

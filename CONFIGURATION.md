@@ -8,12 +8,19 @@
 | Grace Period (days) | 3 | Access kept after the end date while a renewal is pending. Plans can override it. |
 | Unpaid Order Expiry (hours) | 72 | Unpaid orders are cancelled after this, releasing any coupon. Orders with a payment slip awaiting review are kept. |
 | Renewal Lead Time (days) | 7 | 0–60. How early the renewal order of an auto-renewing subscription is issued. |
-| Maximum Renewal Attempts | 3 | 1–10. Unpaid renewal orders allowed before auto-renew is marked *failed*. |
+| Maximum automatic charge attempts | 3 | 1–10. Automatic charges per billing period (first charge plus retries). After the last one fails, auto-renew is marked *failed* and the member is asked to pay the renewal order. |
 | Order / Invoice Number Prefix | JSM / INV | 1–8 characters, A–Z and 0–9 |
 | Upcoming Expirations Window | 14 days | Dashboard |
 | Dashboard List Size | 10 | 1–50 |
 | Private Storage Path | *(empty)* | An absolute path **outside the web root** for slips and protected files. Empty means `JPATH_ROOT/../jsm_private`. |
 | Max Slip Size | 5120 KB | 100–20480. JPEG, PNG and PDF only. |
+| Renewal reminders (days before end) | 7,1 | Up to 5 values, 1–60. One e-mail per value and period; a late run sends only the nearest one. Empty: none. |
+| Automatic charge retry schedule (days) | 1,3 | Up to 9 values, 1–30, used in order; the last value repeats. |
+| Charge ahead of the end date (hours) | 24 | 0–168. Automatic renewals are charged this early so access never lapses; the new period still starts at the old end date. |
+| Send e-mail notifications | Yes | No: nothing is queued. Billing is unaffected. |
+| Administrator e-mail addresses | *(empty)* | Comma-separated; told about new subscriptions. Empty: unblocked users set to *Receive System Emails*. |
+| Site URL for e-mail links | *(empty)* | e.g. `https://www.example.com`. **Required when the scheduler runs from the command line**, where no request address exists; otherwise Joomla's *Live Site* is used. Without either, e-mails carry no links. |
+| Delivery attempts per e-mail | 5 | 1–20. Failed e-mails are retried after 5, 10, 20… minutes (at most a day), then marked *abandoned*. |
 | Maximum Download File Size | 200 MB | 1–2048. Largest protected download an administrator can upload. PHP `upload_max_filesize` and `post_max_size` must allow it. |
 
 ## Menu items
@@ -50,18 +57,53 @@ in the Joomla site timezone (**Global Configuration → Server → Website Time 
 | Access Administration Interface | Opening JSM in the administrator. Joomla grants it to *Administrator* by default, not to *Manager* |
 | Create / Edit / Edit State / Delete | Plans and coupons |
 | Manage Members | Add and edit members, suspend and reactivate |
-| Manage Subscriptions | Suspend, resume and cancel subscriptions, cancel unpaid orders, run billing maintenance |
+| Manage Subscriptions | Suspend, resume and cancel subscriptions, cancel unpaid orders, run billing maintenance and routines, send e-mails again |
 | Approve Payments | **Payment officer.** Approve or reject manual payments. Every decision is written to the audit log. |
 | Record Refunds | Refund payments (through the provider, or record a manual refund) |
 | View Reports / Export Data | Reports and CSV export (member export needs *Export Data*) |
 
 Only Super Users have the JSM-specific actions until you grant them.
 
-## Billing maintenance
+## Scheduled tasks
 
-Expiring unpaid orders, moving subscriptions into the grace period and to *expired*, ending subscriptions
-cancelled at period end, and issuing renewal orders all run in **Subscriptions → Run Maintenance**. Each run
-is recorded in the audit log. Phase 6 runs the same service from a Joomla scheduled task.
+JSM's background work runs as **Joomla Scheduled Tasks** from the plugin **Task - JSM Subscription Manager**
+(installed and enabled by the package). Create one task per routine in **System → Scheduled Tasks → New
+Task**:
+
+| Routine | Suggested schedule | What it does |
+|---|---|---|
+| JSM - Check expired subscriptions | every 15 minutes | Active subscriptions past their end date move to the grace period (or expire when there is none); cancellations at period end take effect |
+| JSM - Process grace period | every 15 minutes | Grace periods that have ended expire |
+| JSM - Send renewal reminders | hourly | Queues the reminder e-mail for each configured threshold, automatic or manual wording |
+| JSM - Create renewal orders | hourly | Issues the renewal order of auto-renewing subscriptions within *Renewal Lead Time*; manual renewers get it by e-mail |
+| JSM - Process automatic renewal charges | hourly | Charges saved payment methods that are due, retries declines on schedule, settles charges still processing |
+| JSM - Clean expired payment sessions | hourly | Closes payments and unpaid orders whose time ran out (provider payments only after asking the provider) and prunes task history older than 90 days |
+| JSM - Send notifications | every 5 minutes | Sends queued e-mails |
+| JSM - Retry failed notifications | every 15 minutes | Retries failed e-mails whose back-off has passed |
+
+Each task has an optional *Batch size*; what is left is picked up by the next run. Every routine is safe to
+run again or by hand (**Subscription Manager → Automation → Run now**), and two runs of the same routine never
+overlap: the second is recorded as *skipped*.
+
+**Run the scheduler independently of visitors.** Joomla's default *lazy* scheduler only runs when someone
+opens a page. For reliable timing, disable *Lazy Scheduler* in **System → Scheduled Tasks → Options →
+Lazy Scheduler** and run Joomla's scheduler from the server's cron every minute:
+
+```
+* * * * * php /path/to/joomla/cli/joomla.php scheduler:run --all
+```
+
+(or enable *Web Cron* in the same Options and call its URL). When you use the command line, set **Site URL for e-mail
+links** in the JSM options. **Subscriptions → Run Maintenance** is still available and runs order expiry,
+lifecycle and renewal-order issuing at once.
+
+## E-mail templates
+
+JSM registers 15 templates in **System → Mail Templates** (filter *Component: JSM*). Subject and body are
+language strings by default (English and Thai shipped); edit them per language there. Each template lists its
+tags, e.g. `{NAME}`, `{PLAN}`, `{END_DATE}`, `{AMOUNT}`, `{LINK}`, `{SITENAME}`. E-mails are sent with
+Joomla's mail settings (**Global Configuration → Server → Mail**) in the member's language when that language
+is installed, otherwise in the site language.
 
 ## Payment plugins
 
@@ -73,10 +115,10 @@ configured.
 Billing maintenance also closes payments whose window has passed (manual methods after a 24-hour slip
 grace; provider payments only after asking the provider).
 
-## System and content plugins
+## System, content and task plugins
 
-**System - JSM Subscription Manager** and **Content - JSM Subscription Manager** are installed and enabled by
-the package. The system plugin flags members whose Joomla user is deleted and, from 1.4.0, guards protected
+**System - JSM Subscription Manager**, **Content - JSM Subscription Manager** and (1.5.0) **Task - JSM
+Subscription Manager** are installed and enabled by the package. The system plugin flags members whose Joomla user is deleted and, from 1.4.0, guards protected
 categories, menu destinations, feeds and modules and keeps protected pages out of caches. The content plugin
 locks article text. **Both must stay enabled for access rules to work.** If the content plugin is disabled,
 protected article text is shown to everyone.

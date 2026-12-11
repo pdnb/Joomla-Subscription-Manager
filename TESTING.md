@@ -12,6 +12,28 @@ The integration tests create and drop the MySQL database named in `JSM_TEST_DB_N
 For safety, that name **must end in `_test`**. The tests load the real `install.mysql.utf8.sql` and use a
 minimal `jt_users`, `jt_categories` (nested set), `jt_content`, `jt_menu`, `jt_modules` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
 
+## Phase 6 coverage
+
+| Area | Tests |
+|---|---|
+| Saved method kept only with auto-renew and only as a reference; cleared when auto-renew is turned off; mode becomes manual when the gateway stops supporting recurring charges | `RenewalAutomationTest` |
+| Automatic charge once, 24 h before the end date, period continues from the old end date, deterministic idempotency key, reruns charge nothing, renewal and confirmation e-mails (no "pay your order" e-mail) | `RenewalAutomationTest` |
+| Retry schedule 1 then 2 days, retry e-mail with the date in the member's time zone, not due before the retry date, stop after the last attempt (reference deleted, order left payable until grace end, stop e-mail, never charged again); permanent decline and authentication stop at once | `RenewalAutomationTest` |
+| Provider unreachable: asked again with the same key, member blocked from paying twice meanwhile, failure after 20 h; gateway disabled mid-charge: not treated as a manual payment, same 20-hour rule; processing charge settled by a later run, never repeated; a provider event names the payment number and settles an unanswered charge (an unknown number links nothing), or, after JSM gave up, is kept as an unapplied charge for refund without reopening the payment | `RenewalAutomationTest` |
+| Manual renewal: one renewal order payable until grace end, renewal-order e-mail, never charged, not re-issued after 72 h; reminders once per threshold, auto and manual wording, none after cancelling | `RenewalAutomationTest` |
+| Expiry and grace routines separate, idempotent, notify once, every run recorded | `RenewalAutomationTest` |
+| Delivery: back-off 5 then 10 minutes, abandon after the limit, send again, rendered tags and links; recipient language and time zone (Thai member in New York), dedupe, blocked users skipped, administrator recipients; notifications disabled | `RenewalAutomationTest` |
+| Task runner: parallel run skipped (lock held by another connection), failure recorded and audited, lock released, unknown routine refused, every routine runs on a quiet site | `RenewalAutomationTest` |
+| Setting lists, retry delays, reminder thresholds, back-off cap, date formatting with daylight saving, every event has a template whose texts use only its tags | `RenewalDomainTest` |
+| Stripe: payment-intent events carry the payment number from metadata (checkout session events don't); checkout saves the method only when enabled and requested; saved reference only from valid ids; off-session PaymentIntent request with `Idempotency-Key`, no card data; declines (retryable, permanent, authentication), unknown outcomes raise instead of declining; renewal charge verified by its PaymentIntent and mode | `StripeCheckoutGatewayTest` |
+
+Last run: 271 tests, 1332 assertions, all passing on PHP 8.5.13 and PHP 8.3.13 with MySQL 8.4.13. PHPStan
+level 6 reports no errors (the task plugin is analysed too). Install test: 153 checks (upgrade from a real
+1.4.0 build, every routine run twice through Joomla's `scheduler:run`). Live test: 182 checks. A separate
+manual run sent two queued e-mails through `scheduler:run` and Joomla's mailer to a local SMTP sink: subject
+and body rendered from the language strings with tags filled, and a th-TH e-mail on a site without Thai fell
+back to English.
+
 ## Phase 5 coverage
 
 | Area | Tests |
@@ -103,24 +125,31 @@ The script drives the Joomla CLI and checks the database, the deployed files and
 
 1. Build `pkg_jsm.zip`.
 2. With `--reset`: uninstall, then **drop every `#__jsm_*` table**. Use this on a disposable test site only.
-3. Clean install (or upgrade over existing tables): extension rows enabled, 18 InnoDB/utf8mb4 tables, 21
-   FKs, schema version, 9 admin menu entries, the 1.2.0 `pending_plan_id` column and its FK, ACL asset, `plg_system_jsm` installed and enabled, the
+3. Clean install (or upgrade over existing tables): extension rows enabled, 22 InnoDB/utf8mb4 tables, 25
+   FKs, schema version, 16 admin menu entries, the task plugin and 15 JSM mail templates (1.5.0), the 1.2.0 `pending_plan_id` column and its FK, ACL asset, `plg_system_jsm` installed and enabled, the
    `idx_catalog` index, admin, site and plugin files including th-TH, and Web Asset registry entries.
 4. HTTP: a guest opening the member page is redirected (via Joomla's SEF redirect) to the login with a
    return URL, and an unknown view returns 404.
 5. HTTP, public catalogue: seeded published, unpublished and Special-access plans. Guests see only the
    published public plan and its feature, prices render from decimal storage, the detail page works, hidden
    plans return 404, and the profile page sends guests to login.
-6. Upgrade: a temporary build one patch version higher, with a probe migration. Checks that the schema
+6. Scheduled tasks (1.5.0): a Joomla scheduled task is created for each of the eight JSM routines and run
+   twice with `php cli/joomla.php scheduler:run --id=…`; each run must exit OK and be recorded in
+   `#__jsm_task_runs` with trigger `cli`.
+7. Upgrade: a temporary build one patch version higher, with a probe migration. Checks that the schema
    version advances, the SQL is applied, data is kept, menus aren't duplicated, and an administrator-disabled
    plugin stays disabled.
-7. Uninstall: removing `com_jsm` alone is blocked. Removing the package removes code, media, menus and the
-   plugin, keeps all 18 tables and their data, and shows the retention warning.
-8. Reinstall over the retained data, after dropping `idx_catalog` (tables from 1.0.0) and the
+8. Uninstall: removing `com_jsm` alone is blocked. Removing the package removes code, media, menus, the
+   plugins and the JSM mail templates, keeps all 22 tables and their data, and shows the retention warning.
+9. Reinstall over the retained data, after dropping `idx_catalog` (tables from 1.0.0) and the
    `pending_plan_id` column, index and FK (tables from 1.1.0): the install script restores all of them and
    the plugin is enabled again.
 
-It exits with code 0 only if every check passes. Last Phase 3 run (2026-12-10, Joomla 6.0.3, MySQL 8.4.13,
+It exits with code 0 only if every check passes. Last Phase 6 run (2026-12-11, Joomla 6.0.3, MySQL 8.4.13):
+**153 passed, 0 failed**, run with `--reset --from=pkg_jsm_1.4.0.zip`, a real 1.4.0 → 1.5.0 upgrade; the
+reinstall step also drops the 1.5.0 tables and columns to check the repair.
+
+Phase 3 run (2026-12-10, Joomla 6.0.3, MySQL 8.4.13,
 PHP 8.3.13): **76 passed, 0 failed**, run with `--reset --from=pkg_jsm_1.1.0.zip` built from the Phase 2
 commit, so it is a real 1.1.0 → 1.2.0 upgrade.
 
@@ -147,6 +176,7 @@ removes everything it created (users, members, plans, audit rows). Use a disposa
 | Super User | CSV export (BOM, audited); member detail; suspend with reason and actor, member then not entitled on the site; reactivate; plan created through the real Joomla form with preset interval, default currency, features and audit; invalid plan rejected; plan shown in the searchable list |
 | Billing (Phase 3) | Coupon created through the admin form; checkout shows the server-computed price with `no-store`; order without a CSRF token rejected; forged `total`, `price`, `discount`, `status` and `user_id` ignored; the order stays pending and grants no membership; the coupon use is reserved; a second member gets 404 for the order and can't cancel, renew or cancel the subscription; an Administrator without *Manage Subscriptions* sees no lifecycle or maintenance controls and forged requests change nothing; the order page has no task besides cancel; the Super User sees the order in the list, the lifecycle form carries the version, and a maintenance run is audited; the member cancels their own unpaid order and the coupon is released; a free trial activates immediately; the member schedules and withdraws a cancellation |
 | Access control (Phase 5) | Test articles, a category, a menu item and a module are created; the Super User adds the rules through the admin form (a rule redirecting to another site is refused; a Manager can't add one). Article in preview: guest and non-subscriber see introduction and notice, subscriber reads all; no leak through `tmpl=component&print=1`, `layout=edit`, `format=json/raw/feed`, the home page, the featured RSS feed (placeholder, no marker in links) or the Web Services API; Super User bypass. Category in full: guest to login, non-subscriber to plans, subscriber sees the listing; blog layout, RSS and Atom refused; article inherits the rule even with a wrong `catid`. Menu item hidden from guests and non-subscribers; its destination refused by Itemid, by query without Itemid and with the home Itemid. Module hidden. Page cache enabled: a guest after a subscriber gets no member content. Download uploaded through the admin form: stored outside the web root under a random name with checksum; subscriber downloads (attachment, octet-stream, `nosniff`, `no-store`); link without CSRF token, another member's request (IDOR, logged), guest, forged token and a path in the token refused; past end date and expired status lock articles, module, category and download at once, access returns when current again; limit of 2 enforced; every attempt logged; a download with history can't be deleted. All fixtures removed afterwards |
+| Renewal and notifications (Phase 6) | The bank-transfer flow queued payment pending, confirmed and activation e-mails for the member's address (none sent during the request, no duplicate after a second approval). Notifications page lists them and links to Mail Templates. An Administrator without *Manage Subscriptions* sees no *Send again* or *Run now*, and forged requests change nothing; *Send again* without a token is refused; the Super User's *Send again* re-queues with fresh attempts and is audited. Automation page lists the routines and offers 8 *Run now* forms; an unknown routine is refused; *Run now* is recorded with trigger `admin`; the subscription page shows its e-mails. Nothing is sent: rows are skipped afterwards and removed |
 | Joomla user deletion via com_users | Member row kept, flagged `user_deleted`, audited (plugin) |
 | Every page fetched | No PHP warning, notice or deprecation in the HTML (the site runs with error reporting `maximum`) |
 
