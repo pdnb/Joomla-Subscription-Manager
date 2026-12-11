@@ -33,6 +33,7 @@ $heading     = (string) ($this->params?->get('page_heading') ?: Text::_('COM_JSM
     <nav class="jsm-member-nav mb-3" aria-label="<?php echo Text::_('COM_JSM_MEMBER_NAV', true); ?>">
         <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_('index.php?option=com_jsm&view=profile'); ?>"><?php echo Text::_('COM_JSM_PROFILE_TITLE'); ?></a>
         <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_('index.php?option=com_jsm&view=orders'); ?>"><?php echo Text::_('COM_JSM_MY_ORDERS'); ?></a>
+        <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_('index.php?option=com_jsm&view=downloads'); ?>"><?php echo Text::_('COM_JSM_DOWNLOADS'); ?></a>
         <a class="btn btn-outline-secondary btn-sm" href="<?php echo Route::_('index.php?option=com_jsm&view=plans'); ?>"><?php echo Text::_('COM_JSM_PLANS_PAGE_TITLE'); ?></a>
     </nav>
 

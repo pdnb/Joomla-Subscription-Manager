@@ -13,6 +13,7 @@
 		<action name="jsm.payment.approve" title="COM_JSM_ACTION_PAYMENT_APPROVE" description="COM_JSM_ACTION_PAYMENT_APPROVE_DESC" />
 		<action name="jsm.payment.refund" title="COM_JSM_ACTION_PAYMENT_REFUND" description="COM_JSM_ACTION_PAYMENT_REFUND_DESC" />
 		<action name="jsm.reports.view" title="COM_JSM_ACTION_REPORTS_VIEW" description="COM_JSM_ACTION_REPORTS_VIEW_DESC" />
+		<action name="jsm.access.bypass" title="COM_JSM_ACTION_ACCESS_BYPASS" description="COM_JSM_ACTION_ACCESS_BYPASS_DESC" />
 		<action name="jsm.export" title="COM_JSM_ACTION_EXPORT" description="COM_JSM_ACTION_EXPORT_DESC" />
 	</section>
 	<section name="category">

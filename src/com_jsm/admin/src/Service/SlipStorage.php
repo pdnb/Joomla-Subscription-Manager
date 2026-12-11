@@ -76,7 +76,7 @@ final class SlipStorage
 
         @chmod($target, 0640);
 
-        $name = preg_replace('/[^\p{L}\p{N}._ -]+/u', '_', basename(str_replace('\\', '/', $originalName))) ?: 'slip';
+        $name = preg_replace('/[^\p{L}\p{M}\p{N}._ -]+/u', '_', basename(str_replace('\\', '/', $originalName))) ?: 'slip';
 
         return ['path' => $relative, 'mime' => $mime, 'sha256' => $sha, 'name' => mb_substr($name, 0, 200)];
     }

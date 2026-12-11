@@ -46,8 +46,7 @@ of an unused plan removes its features and is audited.
 
 ### Plan access rules
 
-Linking a plan to articles, categories, downloads, menu items and modules is part of Phase 5 (access
-control). The `#__jsm_plan_access` table already exists.
+Plans are linked to content in **Access Rules** and **Protected Downloads** (below).
 
 ## Members
 
@@ -178,6 +177,49 @@ rejected, failed) and number of deliveries. *Rejected* means the signature or ti
 Coupons can't be combined with a free trial. Once a coupon has been used, its code, type, value and currency
 are locked and it can't be deleted; unpublish it to stop new uses.
 
+## Access Rules
+
+**Access Rules** protects one article, category, menu item or module per rule. Choose the resource type, the
+item, the **plans with access** and the **restriction**:
+
+| Resource | Restriction | Visitors without access |
+|---|---|---|
+| Article | Full | See the notice instead of the article (no introduction) |
+| Article | Preview | See the introduction (text before *Read More*), or the first *N* characters as plain text, then the notice |
+| Category | Full | Can't open the category listing (sent to login or the plans page); every article in it and in its subcategories is locked |
+| Category | Preview | Can browse the listing; articles show the preview |
+| Menu item | Hide | Don't see the item in menus; its page is refused however it is reached |
+| Menu item | Full | See the item, but its page is refused |
+| Module | Hide | Don't see the module |
+
+* Members with an active (or in-grace) subscription to **any** of the rule's plans have access. A rule
+  without plans locks everyone out, except users with **Bypass Content Restrictions**.
+* An article's own rule beats its category's rule; a subcategory's rule beats its parent's.
+* **Notice** is plain text. Leave it empty for the default text with *View membership plans* (and *Log in*
+  for guests).
+* **Redirect to** sends visitors without access to a page of this site instead (`/path` or `index.php?…`).
+  Other sites are refused.
+* Only published rules apply. Changes apply on the next page load.
+* Joomla's own **Access** level still applies first: a member-only rule can't make a *Special* article
+  public.
+* **Smart Search**: re-index (**Smart Search → Index**) after adding rules to existing articles. The index then
+  holds only the preview of protected articles.
+* Feeds show a placeholder for protected articles. Protected category feeds and other formats return 403.
+
+## Protected Downloads
+
+**Protected Downloads** holds files that only members of chosen plans may download.
+
+1. **New**: title, file, description, **plans**, optional **downloads per member** (empty means unlimited).
+2. The file goes to the private storage path (outside the web root) under a random name. The maximum size is
+   set in **Options → Maximum Download File Size** (PHP's upload limits must allow it).
+3. Members see the list on the *Protected Downloads* menu item. The download link works only for the logged-in
+   member it was shown to.
+4. The edit screen shows the latest 50 attempts: downloaded, refused, limit reached, with member, IP and time.
+
+Choosing a new file on an existing download replaces it (the old file is removed). A download that has been
+downloaded can't be deleted, so its log stays; unpublish or trash it instead.
+
 ## Permissions
 
 Set them in **Options → Permissions** (or on a category). The relevant ones in this release:
@@ -185,12 +227,13 @@ Set them in **Options → Permissions** (or on a category). The relevant ones in
 | Permission | Allows |
 |---|---|
 | Access Administration Interface (`core.manage`) | Open JSM in the administrator. By default only *Administrator* and *Super Users* have it |
-| Create / Edit / Edit State / Delete | Plan and coupon management |
+| Create / Edit / Edit State / Delete | Plan, coupon, access rule and download management |
 | Manage Subscriptions (`jsm.subscription.manage`) | Suspend, resume and cancel subscriptions; cancel unpaid orders; run maintenance |
 | Manage Members (`jsm.member.manage`) | Add and edit members, suspend, reactivate |
 | Export Data (`jsm.export`) | Member CSV export |
 | Approve Payments (`jsm.payment.approve`) | View slips, approve or reject manual payments, check provider status |
 | Record Refunds (`jsm.payment.refund`) | Refund payments |
+| Bypass Content Restrictions (`jsm.access.bypass`) | Read protected content and download protected files without a subscription (editors, support). Super Users always can |
 
-The *Manage Members*, *Manage Subscriptions*, *Export Data*, *Approve Payments* and *Record Refunds* permissions are not
+The *Manage Members*, *Manage Subscriptions*, *Export Data*, *Approve Payments*, *Record Refunds* and *Bypass Content Restrictions* permissions are not
 granted to any group by default except Super Users. Grant them explicitly.

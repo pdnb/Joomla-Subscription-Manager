@@ -14,6 +14,7 @@
 | Dashboard List Size | 10 | 1–50 |
 | Private Storage Path | *(empty)* | An absolute path **outside the web root** for slips and protected files. Empty means `JPATH_ROOT/../jsm_private`. |
 | Max Slip Size | 5120 KB | 100–20480. JPEG, PNG and PDF only. |
+| Maximum Download File Size | 200 MB | 1–2048. Largest protected download an administrator can upload. PHP `upload_max_filesize` and `post_max_size` must allow it. |
 
 ## Menu items
 
@@ -26,6 +27,7 @@
 | Member Dashboard | The member's status and subscriptions | Yes | `/component/jsm/member` |
 | Billing Profile | The member's billing details form | Yes | `/component/jsm/profile` |
 | My Orders | The member's orders | Yes | `/component/jsm/orders` |
+| Protected Downloads | Protected files, with a download button for those in the member's plans | Yes | `/component/jsm/downloads` |
 
 Checkout (`/component/jsm/checkout?plan_id=<id>`), order detail (`/component/jsm/orders/<id>`) and plan change
 (`/component/jsm/change?id=<subscription>`) need parameters, so they have no menu item type; plan pages and
@@ -71,7 +73,14 @@ configured.
 Billing maintenance also closes payments whose window has passed (manual methods after a 24-hour slip
 grace; provider payments only after asking the provider).
 
-## System plugin
+## System and content plugins
 
-**System - JSM Subscription Manager** is installed and enabled by the package. It flags members whose Joomla
-user is deleted. Upgrades never re-enable it if you disabled it, but you should keep it enabled.
+**System - JSM Subscription Manager** and **Content - JSM Subscription Manager** are installed and enabled by
+the package. The system plugin flags members whose Joomla user is deleted and, from 1.4.0, guards protected
+categories, menu destinations, feeds and modules and keeps protected pages out of caches. The content plugin
+locks article text. **Both must stay enabled for access rules to work.** If the content plugin is disabled,
+protected article text is shown to everyone.
+
+The System - Page Cache plugin and Joomla's conservative caching are safe to use: pages that touch a protected
+resource are excluded from the page cache and sent with `no-store`, and Joomla caches module and view output
+only for guests. Upgrades never re-enable it if you disabled it, but you should keep it enabled.

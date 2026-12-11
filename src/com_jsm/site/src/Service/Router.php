@@ -52,6 +52,7 @@ class Router extends RouterView
         $this->registerView($payments);
         $this->registerView((new RouterViewConfiguration('payment'))->setKey('id')->setParent($payments));
         $this->registerView(new RouterViewConfiguration('paymentresult'));
+        $this->registerView(new RouterViewConfiguration('downloads'));
 
         $plans = new RouterViewConfiguration('plans');
         $this->registerView($plans);

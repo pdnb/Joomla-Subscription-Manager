@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Jsm\Component\Jsm\Administrator\Service;
 
+use Jsm\Component\Jsm\Administrator\Domain\ResourceType;
 use Jsm\Component\Jsm\Administrator\Domain\SubscriptionStatus;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
@@ -26,6 +27,8 @@ final class ListQueries
     public const ORDER_ORDERING = ['o.id', 'o.order_number', 'u.name', 'o.status', 'o.total', 'o.created', 'o.paid_at'];
     public const COUPON_ORDERING = ['c.id', 'c.code', 'c.state', 'c.usage_count', 'c.ends_at'];
     public const PAYMENT_ORDERING = ['p.id', 'p.payment_number', 'u.name', 'p.status', 'p.amount', 'p.created', 'p.paid_at'];
+    public const RULE_ORDERING = ['r.id', 'r.title', 'r.resource_type', 'r.state'];
+    public const DOWNLOAD_ORDERING = ['d.id', 'd.title', 'd.ordering', 'd.state', 'downloads'];
     public const WEBHOOK_ORDERING = ['w.id', 'w.provider', 'w.status', 'w.received_at'];
 
     /**
@@ -359,6 +362,110 @@ final class ListQueries
         }
 
         return $q->order(self::orderClause($db, $f, self::COUPON_ORDERING, 'c.id'));
+    }
+
+    /**
+     * Access rules with the title of the protected resource and the plans that unlock it.
+     *
+     * @param array<string, string> $f
+     */
+    public static function accessRules(DatabaseInterface $db, array $f): QueryInterface
+    {
+        $plans = $db->createQuery()
+            ->select('GROUP_CONCAT(' . $db->quoteName('p.title') . ' ORDER BY ' . $db->quoteName('p.title') . " SEPARATOR ', ')")
+            ->from($db->quoteName('#__jsm_plan_access', 'pa'))
+            ->join('INNER', $db->quoteName('#__jsm_plans', 'p'), $db->quoteName('p.id') . ' = ' . $db->quoteName('pa.plan_id'))
+            ->where($db->quoteName('pa.resource_type') . ' = ' . $db->quoteName('r.resource_type'))
+            ->where($db->quoteName('pa.resource_id') . ' = ' . $db->quoteName('r.resource_id'));
+
+        $q = $db->createQuery()
+            ->select($db->quoteName([
+                'r.id', 'r.title', 'r.resource_type', 'r.resource_id', 'r.restriction_mode', 'r.preview_length', 'r.redirect_url', 'r.state', 'r.modified',
+            ]))
+            ->select(
+                'COALESCE(' . $db->quoteName('a.title') . ', ' . $db->quoteName('c.title') . ', ' . $db->quoteName('m.title') . ', '
+                . $db->quoteName('mo.title') . ') AS ' . $db->quoteName('resource_title')
+            )
+            ->select('(' . $plans . ') AS ' . $db->quoteName('plan_titles'))
+            ->from($db->quoteName('#__jsm_access_rules', 'r'))
+            ->join('LEFT', $db->quoteName('#__content', 'a'), $db->quoteName('r.resource_type') . " = 'article' AND " . $db->quoteName('a.id') . ' = ' . $db->quoteName('r.resource_id'))
+            ->join('LEFT', $db->quoteName('#__categories', 'c'), $db->quoteName('r.resource_type') . " = 'category' AND " . $db->quoteName('c.id') . ' = ' . $db->quoteName('r.resource_id'))
+            ->join('LEFT', $db->quoteName('#__menu', 'm'), $db->quoteName('r.resource_type') . " = 'menu' AND " . $db->quoteName('m.id') . ' = ' . $db->quoteName('r.resource_id'))
+            ->join('LEFT', $db->quoteName('#__modules', 'mo'), $db->quoteName('r.resource_type') . " = 'module' AND " . $db->quoteName('mo.id') . ' = ' . $db->quoteName('r.resource_id'));
+
+        $state = $f['state'] ?? '';
+
+        if (is_numeric($state)) {
+            $state = (int) $state;
+            $q->where($db->quoteName('r.state') . ' = :state')->bind(':state', $state, ParameterType::INTEGER);
+        } elseif ($state !== '*') {
+            $q->where($db->quoteName('r.state') . ' IN (0, 1)');
+        }
+
+        $type = (string) ($f['resource_type'] ?? '');
+
+        if (\in_array($type, ResourceType::ruleValues(), true)) {
+            $q->where($db->quoteName('r.resource_type') . ' = :type')->bind(':type', $type);
+        }
+
+        $search = trim((string) ($f['search'] ?? ''));
+
+        if ($search !== '') {
+            $like = '%' . str_replace(' ', '%', $search) . '%';
+            $q->where(
+                '(' . $db->quoteName('r.title') . ' LIKE :s1 OR ' . $db->quoteName('a.title') . ' LIKE :s2 OR ' . $db->quoteName('c.title') . ' LIKE :s3 OR '
+                . $db->quoteName('m.title') . ' LIKE :s4 OR ' . $db->quoteName('mo.title') . ' LIKE :s5)'
+            )->bind([':s1', ':s2', ':s3', ':s4', ':s5'], $like);
+        }
+
+        return $q->order(self::orderClause($db, $f, self::RULE_ORDERING, 'r.id'));
+    }
+
+    /**
+     * Protected downloads with how often each was served.
+     *
+     * @param array<string, string> $f
+     */
+    public static function downloads(DatabaseInterface $db, array $f): QueryInterface
+    {
+        $served = $db->createQuery()
+            ->select('COUNT(*)')
+            ->from($db->quoteName('#__jsm_download_logs', 'l'))
+            ->where($db->quoteName('l.download_id') . ' = ' . $db->quoteName('d.id'))
+            ->where($db->quoteName('l.status') . " = 'served'");
+
+        $plans = $db->createQuery()
+            ->select('GROUP_CONCAT(' . $db->quoteName('p.title') . ' ORDER BY ' . $db->quoteName('p.title') . " SEPARATOR ', ')")
+            ->from($db->quoteName('#__jsm_plan_access', 'pa'))
+            ->join('INNER', $db->quoteName('#__jsm_plans', 'p'), $db->quoteName('p.id') . ' = ' . $db->quoteName('pa.plan_id'))
+            ->where($db->quoteName('pa.resource_type') . " = 'download'")
+            ->where($db->quoteName('pa.resource_id') . ' = ' . $db->quoteName('d.id'));
+
+        $q = $db->createQuery()
+            ->select($db->quoteName([
+                'd.id', 'd.title', 'd.original_name', 'd.file_size', 'd.download_limit', 'd.state', 'd.ordering', 'd.modified',
+            ]))
+            ->select('(' . $served . ') AS ' . $db->quoteName('downloads'))
+            ->select('(' . $plans . ') AS ' . $db->quoteName('plan_titles'))
+            ->from($db->quoteName('#__jsm_downloads', 'd'));
+
+        $state = $f['state'] ?? '';
+
+        if (is_numeric($state)) {
+            $state = (int) $state;
+            $q->where($db->quoteName('d.state') . ' = :state')->bind(':state', $state, ParameterType::INTEGER);
+        } elseif ($state !== '*') {
+            $q->where($db->quoteName('d.state') . ' IN (0, 1)');
+        }
+
+        $search = trim((string) ($f['search'] ?? ''));
+
+        if ($search !== '') {
+            $like = '%' . str_replace(' ', '%', $search) . '%';
+            $q->where('(' . $db->quoteName('d.title') . ' LIKE :s1 OR ' . $db->quoteName('d.original_name') . ' LIKE :s2)')->bind([':s1', ':s2'], $like);
+        }
+
+        return $q->order(self::orderClause($db, $f, self::DOWNLOAD_ORDERING, 'd.ordering'));
     }
 
     /**

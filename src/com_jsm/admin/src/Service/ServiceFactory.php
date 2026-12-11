@@ -30,6 +30,7 @@ final class ServiceFactory
     private ?Settings $settings = null;
     private ?PaymentService $payments = null;
     private ?RefundService $refunds = null;
+    private ?SubscriptionAccessService $access = null;
 
     /**
      * @param Settings|\Closure(): Settings|null               $settingsSource component options, or a loader called on first use
@@ -183,6 +184,30 @@ final class ServiceFactory
     public function webhooks(): WebhookService
     {
         return new WebhookService($this->db, $this->clock, $this->payments(), $this->refunds());
+    }
+
+    /** One per request: it memoises rules and entitlements. */
+    public function access(): SubscriptionAccessService
+    {
+        return $this->access ??= new SubscriptionAccessService($this->db, $this->clock, $this->settings()->graceDays);
+    }
+
+    public function accessRules(): AccessRuleService
+    {
+        return new AccessRuleService($this->db, $this->clock, $this->auditLog(), $this->transactions());
+    }
+
+    public function downloads(): DownloadService
+    {
+        return new DownloadService(
+            $this->db,
+            $this->clock,
+            $this->auditLog(),
+            $this->transactions(),
+            $this->access(),
+            $this->accessRules(),
+            fn (): DownloadStorage => new DownloadStorage($this->settings()->privateStoragePath, $this->settings()->downloadMaxMb * 1048576, $this->webRoot)
+        );
     }
 
     public function memberPortal(): MemberPortalService

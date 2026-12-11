@@ -29,6 +29,8 @@
 			description="COM_JSM_CONFIG_STORAGE_PATH_DESC" default="" filter="path" />
 		<field name="slip_max_size_kb" type="number" label="COM_JSM_CONFIG_SLIP_MAX_KB"
 			default="5120" min="100" max="20480" filter="integer" />
+		<field name="download_max_size_mb" type="number" label="COM_JSM_CONFIG_DOWNLOAD_MAX_MB"
+			description="COM_JSM_CONFIG_DOWNLOAD_MAX_MB_DESC" default="200" min="1" max="2048" filter="integer" />
 	</fieldset>
 	<fieldset name="permissions" label="JCONFIG_PERMISSIONS_LABEL" description="JCONFIG_PERMISSIONS_DESC">
 		<field name="rules" type="rules" label="JCONFIG_PERMISSIONS_LABEL" validate="rules" filter="rules" component="com_jsm" section="component" />

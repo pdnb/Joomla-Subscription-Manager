@@ -37,6 +37,12 @@ payment methods, installs the bank, PromptPay and payment gateway plugins (enabl
 adds the Payments, Payment Methods and Webhook Events menus. Uninstalling removes the plugins but keeps all
 payment records. Verified as a real 1.2.0 → 1.3.0 upgrade on the local Joomla 6.0.3 site.
 
+**1.3.0 → 1.4.0** adds the protected download tables (`1.4.0.sql`), installs the *Content - JSM Subscription
+Manager* plugin (enabled because it is new), adds the Access Rules and Protected Downloads menus, the *Bypass
+Content Restrictions* permission and the *Maximum Download File Size* option. A reinstall over tables retained
+from 1.3.0 creates the missing tables. Verified as a real 1.3.0 → 1.4.0 upgrade on the local Joomla 6.0.3
+site.
+
 ## Uninstall: data is retained
 
 Uninstalling the package removes code, menus and options, but **it does not drop any `#__jsm_*` table**. JSM

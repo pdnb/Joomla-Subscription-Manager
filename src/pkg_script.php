@@ -22,6 +22,7 @@ return new class () implements InstallerScriptInterface {
      */
     private const PLUGINS = [
         ['system', 'jsm'],
+        ['content', 'jsm'],
         ['jsmpayment', 'bank'],
         ['jsmpayment', 'promptpay'],
         ['jsmpayment', 'gateway'],

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="plugin" group="content" method="upgrade">
+	<name>plg_content_jsm</name>
+	<author>JSM Project</author>
+	<creationDate>2026-12</creationDate>
+	<copyright>(C) 2026 JSM Project</copyright>
+	<license>GNU General Public License version 2 or later</license>
+	<version>1.4.0</version>
+	<description>PLG_CONTENT_JSM_XML_DESCRIPTION</description>
+	<namespace path="src">Jsm\Plugin\Content\Jsm</namespace>
+	<files>
+		<folder plugin="jsm">services</folder>
+		<folder>src</folder>
+		<folder>language</folder>
+	</files>
+	<languages folder="language">
+		<language tag="en-GB">en-GB/plg_content_jsm.ini</language>
+		<language tag="en-GB">en-GB/plg_content_jsm.sys.ini</language>
+		<language tag="th-TH">th-TH/plg_content_jsm.ini</language>
+		<language tag="th-TH">th-TH/plg_content_jsm.sys.ini</language>
+	</languages>
+</extension>

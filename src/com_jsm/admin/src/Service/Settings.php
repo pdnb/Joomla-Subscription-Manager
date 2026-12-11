@@ -25,7 +25,8 @@ final class Settings
         public readonly int $renewalLeadDays = 7,
         public readonly int $maxRenewalAttempts = 3,
         public readonly string $privateStoragePath = '',
-        public readonly int $slipMaxKb = 5120
+        public readonly int $slipMaxKb = 5120,
+        public readonly int $downloadMaxMb = 200
     ) {
     }
 
@@ -54,7 +55,8 @@ final class Settings
             self::clamp((int) $get('renewal_lead_days', 7), 0, 60),
             self::clamp((int) $get('max_renewal_attempts', 3), 1, 10),
             $storage,
-            self::clamp((int) $get('slip_max_size_kb', 5120), 100, 20480)
+            self::clamp((int) $get('slip_max_size_kb', 5120), 100, 20480),
+            self::clamp((int) $get('download_max_size_mb', 200), 1, 2048)
         );
     }
 

@@ -10,7 +10,19 @@ JOOMLA6_PATH=/path/to/joomla6 vendor/bin/phpstan analyse -c phpstan.neon.dist
 
 The integration tests create and drop the MySQL database named in `JSM_TEST_DB_NAME` (`phpunit.xml.dist`).
 For safety, that name **must end in `_test`**. The tests load the real `install.mysql.utf8.sql` and use a
-minimal `jt_users`, `jt_categories` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
+minimal `jt_users`, `jt_categories` (nested set), `jt_content`, `jt_menu`, `jt_modules` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
+
+## Phase 5 coverage
+
+| Area | Tests |
+|---|---|
+| Unrestricted content open; article rule grants only mapped plans (guest, no plan, other plan, entitled, bypass); entitlements; 13 subscription/member states (active, inside/after grace, grace status, expired, cancelled, suspended, pending, future start, suspended or deleted member); blocked Joomla account; expiry by date without maintenance and per-plan grace of 0; category tree inheritance with nearest rule and article override; unpublished rules and rules without plans; menu and module rules; article modules matched by introduction; rule validation (type, resource, mode per type, open redirect, plans, preview length, duplicate) and audit | `AccessControlTest` |
+| Downloads: served only to entitled members with the file in private storage; guests and other plans refused and logged; forged, upper-case, traversal and empty tokens 404; per-member limit; expired member and unpublished file refused; tampered storage path never opened; files with history can't be deleted; replaced files removed; a new download needs a file | `AccessControlTest` |
+| Preview (plugin tags removed, escaped plain text, word cut), modes per resource type, decisions, on-site redirects (11 cases), download names (Thai marks kept, paths stripped), storage path pattern (6 bad paths) | `AccessDomainTest` |
+
+Last run: 242 tests, 915 assertions, all passing on PHP 8.5.13 and PHP 8.3.13 with MySQL 8.4.13. PHPStan
+level 6 reports no errors (the content plugin is now analysed too). Install test: 114 checks (upgrade from a
+real 1.3.0 build). Live test: 166 checks.
 
 ## Phase 4 coverage
 
@@ -134,10 +146,12 @@ removes everything it created (users, members, plans, audit rows). Use a disposa
 | Administrator without JSM actions | Member list visible; export button and suspend form hidden; forged export, suspend and edit requests refused |
 | Super User | CSV export (BOM, audited); member detail; suspend with reason and actor, member then not entitled on the site; reactivate; plan created through the real Joomla form with preset interval, default currency, features and audit; invalid plan rejected; plan shown in the searchable list |
 | Billing (Phase 3) | Coupon created through the admin form; checkout shows the server-computed price with `no-store`; order without a CSRF token rejected; forged `total`, `price`, `discount`, `status` and `user_id` ignored; the order stays pending and grants no membership; the coupon use is reserved; a second member gets 404 for the order and can't cancel, renew or cancel the subscription; an Administrator without *Manage Subscriptions* sees no lifecycle or maintenance controls and forged requests change nothing; the order page has no task besides cancel; the Super User sees the order in the list, the lifecycle form carries the version, and a maintenance run is audited; the member cancels their own unpaid order and the coupon is released; a free trial activates immediately; the member schedules and withdraws a cancellation |
+| Access control (Phase 5) | Test articles, a category, a menu item and a module are created; the Super User adds the rules through the admin form (a rule redirecting to another site is refused; a Manager can't add one). Article in preview: guest and non-subscriber see introduction and notice, subscriber reads all; no leak through `tmpl=component&print=1`, `layout=edit`, `format=json/raw/feed`, the home page, the featured RSS feed (placeholder, no marker in links) or the Web Services API; Super User bypass. Category in full: guest to login, non-subscriber to plans, subscriber sees the listing; blog layout, RSS and Atom refused; article inherits the rule even with a wrong `catid`. Menu item hidden from guests and non-subscribers; its destination refused by Itemid, by query without Itemid and with the home Itemid. Module hidden. Page cache enabled: a guest after a subscriber gets no member content. Download uploaded through the admin form: stored outside the web root under a random name with checksum; subscriber downloads (attachment, octet-stream, `nosniff`, `no-store`); link without CSRF token, another member's request (IDOR, logged), guest, forged token and a path in the token refused; past end date and expired status lock articles, module, category and download at once, access returns when current again; limit of 2 enforced; every attempt logged; a download with history can't be deleted. All fixtures removed afterwards |
 | Joomla user deletion via com_users | Member row kept, flagged `user_deleted`, audited (plugin) |
 | Every page fetched | No PHP warning, notice or deprecation in the HTML (the site runs with error reporting `maximum`) |
 
-Last run (2026-12-10, after the Phase 3 install test): **70 passed, 0 failed**.
+Last run (2026-12-11, after the Phase 5 install test): **166 passed, 0 failed**. Set `JSM_DUMP=<directory>` to keep
+every HTTP response of a run for debugging.
 
 Phase 3 browser check: the plan page's Subscribe / Start free trial button and the checkout page (trial
 line, total, auto-renew option) as a logged-in member. The new admin screens were exercised through the

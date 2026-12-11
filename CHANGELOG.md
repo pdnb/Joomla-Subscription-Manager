@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.4.0] - 2026-12-11 (Phase 5: access control and content restriction)
+
+### Added
+- **SubscriptionAccessService**: `hasActiveSubscription()`, `canAccessPlan()`, `canAccessResource()`,
+  `getUserPlans()`, `getUserEntitlements()` and `getResourceRestriction()`. Entitlement is computed live
+  from the database on every request: an active subscription inside its end date plus grace days (plan
+  override or global default), or a grace subscription inside `grace_end`, for an active member whose Joomla
+  account is not blocked and whose start date has come. An expired member loses access at once, without
+  waiting for maintenance to change the status.
+- **Access rules** (admin *Access Rules*): one rule per article, category, menu item or module, with the
+  plans that grant access, the restriction (full, preview, hide), preview length, a plain-text notice and an
+  optional on-site redirect. An article's own rule beats its category's; a category rule covers its
+  subcategories (nearest rule wins). A rule without plans locks everyone out except users with the new
+  **Bypass Content Restrictions** permission (`jsm.access.bypass`; Super Users always pass).
+- **plg_content_jsm** (new, installed and enabled): replaces locked article text with a preview and notice on
+  the article, category, featured, archive, tag and API views and in article modules; empties custom fields,
+  vote and other plugin output around a locked article; indexes only the preview in Smart Search; fails
+  closed.
+- **plg_system_jsm** route guard: refuses protected category listings (full mode), protected menu
+  destinations however they are reached (Itemid, the same query without an Itemid or with another Itemid),
+  non-HTML formats of protected articles and categories (403), and articles whose rule redirects; hides
+  protected menu items and modules; replaces locked articles in RSS/Atom feeds with a placeholder.
+- **Cache isolation**: pages that touched a protected resource are sent `Cache-Control: no-store` with
+  `Vary: Cookie` and excluded from the System - Page Cache plugin (also by route, before rendering).
+- **Protected downloads** (admin *Protected Downloads*, site *Protected Downloads* menu item type): files in
+  the private storage path under random names, plan-based access, per-member download limits, a log of every
+  attempt (served, denied, limit) with IP and user agent. The site link carries a 32-hex public token plus
+  the session's CSRF token; files are streamed as attachments with `nosniff`, a sandbox CSP and `no-store`.
+  Active types (HTML, SVG, XML, scripts) are sent as `application/octet-stream`.
+- Schema 1.4.0: `#__jsm_downloads`, `#__jsm_download_logs`. Option *Maximum Download File Size*.
+- Tests: access engine, rules, downloads and the 13 subscription states that do or do not grant access
+  (`AccessControlTest`), preview, redirect and storage-path unit tests (242 tests in all); install test gains
+  1.4.0 checks (114); live test gains 50 access-control checks over HTTP (166).
+
+### Fixed
+- File names with Thai vowel and tone marks (Unicode combining marks) lost those marks when slips were stored.
+
+### Security
+- Direct URLs, alternative layouts and formats, feeds, the Web Services API, article modules and the page
+  cache were each tested against a guest, a member without the plan and an expired member. Hiding a menu item
+  is never the only protection: its destination is checked on its own.
+
 ## [1.3.0] - 2026-12-10 (Phase 4: payments)
 
 ### Added

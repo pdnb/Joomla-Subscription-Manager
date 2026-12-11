@@ -1,6 +1,6 @@
 # Security
 
-These controls exist as of 1.3.0 (Phases 1–4). Later phases add their own controls to this document.
+These controls exist as of 1.4.0 (Phases 1–5). Later phases add their own controls to this document.
 
 | Control | Implementation |
 |---|---|
@@ -34,6 +34,12 @@ These controls exist as of 1.3.0 (Phases 1–4). Later phases add their own cont
 | Webhooks | The only login-free task. POST only, 256 KB cap. Signature (HMAC-SHA256, constant-time, any v1) and a 300-second timestamp tolerance are checked before anything is stored; rejected deliveries are logged without payload. `UNIQUE (provider, event_id)` makes redelivery a no-op. Signature headers are never stored. |
 | Provider secrets | API keys and webhook secrets are stored only in plugin parameters (password fields), sent only in request headers to the provider over HTTPS, never logged (provider responses are reduced to whitelisted fields and redacted). Key prefix must match the configured test/live mode. |
 | Refund integrity | Refunds are capped at amount − refunded − pending, carry an idempotency key, stay pending until the provider confirms the same amount, and are audited. |
+| Content access | One decision point (`SubscriptionAccessService`) for every resource type, computed from live data on each request: end date plus grace, member status, `block` and start date are all checked, so expiry takes effect at once. Integration tests cover 13 subscription and member states. Joomla's view levels still apply first. Bypass needs `jsm.access.bypass` (Super Users always). |
+| No leaks through other routes | Article text is replaced in `onContentPrepare` (article, blog, featured, archive, tag, API and Smart Search contexts, article modules matched by introduction), plugin output around a locked article is removed, feeds get a placeholder, non-HTML formats of protected articles and categories return 403. The live test tries `tmpl=component`, `print`, `layout=edit`, `format=json/raw/feed`, category blog and feeds, a wrong `catid`, the featured feed and the Web Services API as a guest and as a member without the plan. |
+| Menu items | Hiding is cosmetic. The route guard refuses the destination of a protected menu item whether it is reached by its Itemid, by the same query with another or no Itemid, or directly. |
+| Cache | Responses that touched a protected resource get `allowCache(false)` (`no-store`) and `Vary: Cookie` and are excluded from the page cache, also by route before rendering. Module and view caches in Joomla are guest-only. The live test enables the page cache and checks that a guest after a subscriber never gets member content. |
+| Redirects | Rule redirects must be site-relative (`/path` or `index.php?…`); scheme, `//`, backslash and control characters are refused (unit-tested). |
+| Protected downloads | Files live in the private path under random names; the database path must match a strict pattern before it is opened (traversal and other prefixes refused). Members reach a file only by its 32-hex public token plus their session's CSRF token, after the plan and limit checks run under a row lock. Every attempt is logged; another member's token, a forged token and a guest are refused (live IDOR test). Files are sent as attachments with `nosniff`, sandbox CSP, `no-store` and `noindex`; active types become `application/octet-stream`. The storage path never appears in a page. |
 | Payment isolation (IDOR) | Member payment actions look payments up by id *and* session user; others' ids are 404. Integration and live tests try view, slip upload, cancel and resume on another member's payment. |
 
 To report a vulnerability, contact the maintainers privately; don't open a public issue.

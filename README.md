@@ -4,7 +4,7 @@ A Joomla 6 extension package for memberships, subscription plans, billing, payme
 control. It is built on Joomla's own users, ACL, MVC, database, events, mail and Web Asset Manager, and it does
 not modify Joomla core.
 
-**Status: Phase 4 of 7 (Payment architecture and providers) complete — version 1.3.0.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+**Status: Phase 5 of 7 (Access control and content restriction) complete — version 1.4.0.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
 phase plan.
 
 | Phase | Status |
@@ -13,11 +13,23 @@ phase plan.
 | 2 Plans and members | ✅ done |
 | 3 Subscription lifecycle and checkout | ✅ done |
 | 4 Payment architecture and providers | ✅ done |
-| 5 Access control and content restriction | planned |
+| 5 Access control and content restriction | ✅ done |
 | 6 Renewal and notifications | planned |
 | 7 Reports, testing and release | planned |
 
-## What Phase 4 delivers
+## What Phase 5 delivers
+
+* **One access engine** (`SubscriptionAccessService`) decides for articles, categories, menu items, modules
+  and downloads, from live subscription data: expired, suspended or blocked members lose access immediately.
+* **Access Rules** in the administrator: protect an article, a category tree, a menu item or a module for
+  chosen plans, with full, preview or hide restriction, a custom notice and an optional on-site redirect.
+* **Content plugin** for article text everywhere it is rendered (article, blog, featured, tags, article
+  modules, API, Smart Search) and a **system plugin** route guard for categories, menu destinations, feeds and
+  other formats. Hidden menu items still have their destination checked.
+* **Protected Downloads**: private storage, random tokens, plan checks, per-member limits and a download log.
+* **Cache isolation**: protected responses are `no-store` and never enter the page cache.
+
+## What Phase 4 delivered
 
 * **Payment plugins** in a new `jsmpayment` group: bank transfer, PromptPay QR and a provider-independent
   payment gateway with a Stripe Checkout adapter. Credentials live only in plugin settings.

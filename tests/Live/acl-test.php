@@ -92,6 +92,12 @@ final class Browser
             'url'     => (string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL),
         ];
 
+        // JSM_DUMP=<dir>: keep every response for debugging a failed run.
+        if (($dump = getenv('JSM_DUMP')) !== false && is_dir($dump)) {
+            static $n = 0;
+            file_put_contents($dump . '/' . sprintf('%03d', ++$n) . '.txt', $res['url'] . "\n" . $res['headers'] . $res['body']);
+        }
+
         if (preg_match('/(?:<b>)?(Warning|Notice|Deprecated|Fatal error)(?:<\/b>)?: .{0,300}? on line/s', $res['body'], $m)) {
             self::$phpNoise[] = $res['url'] . ' => ' . strip_tags($m[0]);
         }
@@ -164,6 +170,7 @@ foreach ($users as $key => $group) {
 
 $uname = static fn (string $key): string => "jsmt_{$key}_{$suffix}";
 $planIds = [];
+$p5      = ['articles' => [], 'cat' => 0, 'menu' => 0, 'module' => 0, 'download' => 0, 'pagecache' => null, 'subs' => [], 'rootRgt' => 0, 'menuRgt' => 0];
 
 try {
     // -------------------------------------------------------------------------------------------------
@@ -446,6 +453,256 @@ try {
     @unlink($png);
 
     // -------------------------------------------------------------------------------------------------
+    step('Access control: fixtures (articles, category, menu item, module)');
+    $now     = gmdate('Y-m-d H:i:s');
+    $past    = gmdate('Y-m-d H:i:s', time() - 86400);
+    $insert  = static function (string $table, array $data) use ($db, $p): int {
+        $cols = implode(', ', array_map(static fn ($c) => '`' . $c . '`', array_keys($data)));
+        $vals = implode(', ', array_map(static fn ($v) => $v === null ? 'NULL' : "'" . $db->real_escape_string((string) $v) . "'", $data));
+        $db->query("INSERT INTO {$p}{$table} ({$cols}) VALUES ({$vals})");
+
+        return (int) $db->insert_id;
+    };
+    $article = static function (string $tag, int $catid, int $featured = 0) use ($insert, $suffix, $now, $past, $ids, $db, $p, &$p5): int {
+        $id = $insert('content', [
+            'title' => "P5 {$tag} {$suffix}", 'alias' => strtolower("p5-{$tag}-{$suffix}"), 'introtext' => "<p>P5INTRO-{$tag}-{$suffix}</p>",
+            'fulltext' => "<p>P5SECRET-{$tag}-{$suffix}</p>", 'state' => 1, 'catid' => $catid, 'created' => $now, 'created_by' => $ids['su'],
+            'modified' => $now, 'modified_by' => $ids['su'], 'publish_up' => $past, 'attribs' => '{}', 'metadata' => '{}', 'metadesc' => '',
+            'metakey' => '', 'images' => '{}', 'urls' => '{}', 'language' => '*', 'access' => 1, 'featured' => $featured, 'version' => 1, 'note' => '',
+        ]);
+
+        if ($featured) {
+            $db->query("INSERT INTO {$p}content_frontpage (content_id, ordering) VALUES ({$id}, 0)");
+        }
+
+        $p5['articles'][] = $id;
+
+        return $id;
+    };
+
+    $rootRgt = (int) $one("SELECT rgt FROM {$p}categories WHERE id = 1");
+    $db->query("UPDATE {$p}categories SET rgt = rgt + 2 WHERE id = 1");
+    $p5['cat'] = $insert('categories', [
+        'parent_id' => 1, 'lft' => $rootRgt, 'rgt' => $rootRgt + 1, 'level' => 1, 'path' => "p5-premium-{$suffix}", 'extension' => 'com_content',
+        'title' => "P5 Premium {$suffix}", 'alias' => "p5-premium-{$suffix}", 'description' => '', 'published' => 1, 'access' => 1,
+        'params' => '{}', 'metadesc' => '', 'metakey' => '', 'metadata' => '{}', 'created_user_id' => $ids['su'], 'created_time' => $now,
+        'modified_user_id' => $ids['su'], 'modified_time' => $now, 'language' => '*', 'note' => '',
+    ]);
+    $p5['rootRgt'] = $rootRgt;
+    $artA = $article('A', 2, 1);   // own rule, preview; featured (home page and feed)
+    $artB = $article('B', $p5['cat']); // inherits the category rule (full)
+    $artD = $article('D', 2);      // reached through a protected menu item
+    $artE = $article('E', 2);      // public control
+
+    $menuRgt = (int) $one("SELECT rgt FROM {$p}menu WHERE id = 1");
+    $db->query("UPDATE {$p}menu SET rgt = rgt + 2 WHERE id = 1");
+    $p5['menuRgt'] = $menuRgt;
+    $menuTitle     = "P5 Members Menu {$suffix}";
+    $p5['menu']    = $insert('menu', [
+        'menutype' => 'mainmenu', 'title' => $menuTitle, 'alias' => "p5-members-{$suffix}", 'path' => "p5-members-{$suffix}",
+        'link' => 'index.php?option=com_content&view=article&id=' . $artD, 'type' => 'component', 'published' => 1, 'parent_id' => 1, 'level' => 1,
+        'component_id' => (int) $one("SELECT extension_id FROM {$p}extensions WHERE element = 'com_content' AND type = 'component'"),
+        'access' => 1, 'img' => '', 'params' => '{}', 'language' => '*', 'client_id' => 0, 'lft' => $menuRgt, 'rgt' => $menuRgt + 1,
+        'home' => 0, 'template_style_id' => 0, 'browserNav' => 0,
+    ]);
+    $p5['module'] = $insert('modules', [
+        'title' => "P5 Members Box {$suffix}", 'content' => "<p>P5MODULE-{$suffix}</p>", 'module' => 'mod_custom', 'position' => 'sidebar-right',
+        'published' => 1, 'access' => 1, 'showtitle' => 1, 'params' => '{}', 'language' => '*', 'client_id' => 0, 'ordering' => 99, 'note' => '',
+    ]);
+    $db->query("INSERT INTO {$p}modules_menu (moduleid, menuid) VALUES ({$p5['module']}, 0)");
+    check($artA > 0 && $artB > 0 && $artD > 0 && $p5['cat'] > 0 && $p5['menu'] > 0 && $p5['module'] > 0, 'test content created');
+
+    $guest = new Browser($url);
+    $before = $guest->request('index.php?option=com_content&view=article&id=' . $artA . '&catid=2');
+    check(str_contains($before['body'], "P5SECRET-A-{$suffix}"), 'without a rule the article is public (control)');
+
+    // -------------------------------------------------------------------------------------------------
+    step('Access control: administrator creates the rules');
+    $ruleSave = static function (array $fields) use ($su): void {
+        $form = $su->request('administrator/index.php?option=com_jsm&task=accessrule.add');
+        $su->request('administrator/index.php?option=com_jsm&layout=edit&id=0', ['task' => 'accessrule.save', Browser::token($form['body']) => 1, 'jform' => $fields + ['state' => 1]]);
+    };
+    $ruleSave(['resource_type' => 'article', 'article_id' => $artA, 'restriction_mode' => 'preview', 'preview_length' => 0, 'plan_ids' => [$paidPlan], 'title' => "P5 {$suffix}"]);
+    $ruleSave(['resource_type' => 'category', 'category_id' => $p5['cat'], 'restriction_mode' => 'full', 'plan_ids' => [$paidPlan]]);
+    $ruleSave(['resource_type' => 'menu', 'menu_id' => $p5['menu'], 'restriction_mode' => 'hide', 'plan_ids' => [$paidPlan]]);
+    $ruleSave(['resource_type' => 'module', 'module_id' => $p5['module'], 'restriction_mode' => 'hide', 'plan_ids' => [$paidPlan]]);
+    $ruleSave(['resource_type' => 'article', 'article_id' => $artE, 'restriction_mode' => 'full', 'redirect_url' => 'https://evil.example/', 'plan_ids' => [$paidPlan]]);
+    $ruleCount = static fn () => (int) $one("SELECT COUNT(*) FROM {$p}jsm_access_rules WHERE (resource_type = 'article' AND resource_id IN ({$artA}, {$artE})) OR (resource_type = 'category' AND resource_id = {$p5['cat']}) OR (resource_type = 'menu' AND resource_id = {$p5['menu']}) OR (resource_type = 'module' AND resource_id = {$p5['module']})");
+    check($ruleCount() === 4, 'four rules saved; the rule redirecting to another site was refused', (string) $ruleCount());
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_plan_access WHERE plan_id = {$paidPlan} AND resource_type IN ('article', 'category', 'menu', 'module')") >= 4, 'rules mapped to the paid plan');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'access_rule.create' AND actor_id = {$ids['su']}") === 4, 'rule creation audited');
+
+    $manager->request('administrator/index.php?option=com_jsm&layout=edit&id=0', ['task' => 'accessrule.save', Browser::token($manager->request('administrator/index.php')['body']) => 1, 'jform' => ['resource_type' => 'article', 'article_id' => $artE, 'restriction_mode' => 'full', 'state' => 1]]);
+    check($ruleCount() === 4, 'Manager without access to JSM cannot add a rule');
+
+    // -------------------------------------------------------------------------------------------------
+    step('Access control: articles (direct URLs, layouts, formats)');
+    $reg2 = $other;
+    $urlA = 'index.php?option=com_content&view=article&id=' . $artA . '&catid=2';
+    $secretA = "P5SECRET-A-{$suffix}";
+
+    $g = $guest->request($urlA);
+    check($g['status'] === 200 && str_contains($g['body'], "P5INTRO-A-{$suffix}") && !str_contains($g['body'], $secretA), 'guest sees the preview, not the full article', (string) $g['status']);
+    check(str_contains($g['body'], 'This content is for members') && (bool) preg_match('#href="[^"]*(jsm\/plans|view=plans)#', $g['body']), 'guest gets the members notice with a plans link');
+    check((bool) preg_match('/Cache-Control:[^\r\n]*no-store/i', $g['headers']), 'protected page is sent with no-store');
+    $o = $reg2->request($urlA);
+    check(!str_contains($o['body'], $secretA) && str_contains($o['body'], 'This content is included in a membership plan'), 'member without the plan sees only the preview');
+    $m = $reg->request($urlA);
+    check(str_contains($m['body'], $secretA) && !str_contains($m['body'], 'This content is for members'), 'subscriber reads the full article');
+
+    foreach (['&tmpl=component&print=1', '&layout=edit', '&format=json', '&format=raw', '&format=feed'] as $variant) {
+        $v = $guest->request($urlA . $variant);
+        check(!str_contains($v['body'], $secretA), 'no leak through ' . ltrim($variant, '&'), (string) $v['status']);
+    }
+
+    $home = $guest->request('index.php');
+    check(!str_contains($home['body'], $secretA), 'home page (featured) shows no protected body');
+    $feed = $guest->request('index.php?option=com_content&view=featured&format=feed&type=rss');
+    check($feed['status'] === 200 && !str_contains($feed['body'], $secretA) && !str_contains($feed['body'], "P5INTRO-A-{$suffix}") && str_contains($feed['body'], 'This article is for members.'), 'featured RSS feed carries a locked placeholder instead of the article text', (string) $feed['status']);
+    check(!str_contains($feed['body'], 'jsm_locked'), 'feed links carry no internal marker');
+    $api = $guest->request('api/index.php/v1/content/articles/' . $artA);
+    check($api['status'] !== 200 && !str_contains($api['body'], $secretA), 'Web Services API does not serve the article to a guest', (string) $api['status']);
+
+    $suSite = new Browser($url);
+    check($suSite->siteLogin($uname('su'), $pass), 'super user logs in on the site');
+    check(str_contains($suSite->request($urlA)['body'], $secretA), 'super user bypasses the restriction');
+
+    // -------------------------------------------------------------------------------------------------
+    step('Access control: category (full restriction, inheritance, feed)');
+    $catUrl = 'index.php?option=com_content&view=category&id=' . $p5['cat'];
+    $g      = $guest->request($catUrl);
+    check((str_contains($g['url'], 'com_users') || str_contains($g['url'], 'login')) && !str_contains($g['body'], "P5INTRO-B-{$suffix}"), 'guest is sent to login instead of the category listing', $g['url']);
+    $o = $reg2->request($catUrl);
+    check(str_contains($o['url'], 'plans') && !str_contains($o['body'], "P5INTRO-B-{$suffix}"), 'member without the plan is sent to the plans page', $o['url']);
+    $m = $reg->request($catUrl);
+    check($m['status'] === 200 && str_contains($m['body'], "P5INTRO-B-{$suffix}"), 'subscriber sees the category listing');
+    foreach (['&layout=blog', '&format=feed&type=rss', '&format=feed&type=atom'] as $variant) {
+        $v = $guest->request($catUrl . $variant);
+        check(!str_contains($v['body'], "P5INTRO-B-{$suffix}") && !str_contains($v['body'], "P5SECRET-B-{$suffix}"), 'category ' . ltrim($variant, '&') . ' refused to the guest', (string) $v['status']);
+    }
+
+    $urlB = 'index.php?option=com_content&view=article&id=' . $artB . '&catid=' . $p5['cat'];
+    $g    = $guest->request($urlB);
+    check(!str_contains($g['body'], "P5SECRET-B-{$suffix}") && !str_contains($g['body'], "P5INTRO-B-{$suffix}") && str_contains($g['body'], 'This content is for members'), 'article inherits the category rule: guest gets the notice only');
+    $g = $guest->request('index.php?option=com_content&view=article&id=' . $artB . '&catid=2');
+    check(!str_contains($g['body'], "P5SECRET-B-{$suffix}"), 'a wrong catid in the URL does not bypass the category rule');
+    check(str_contains($reg->request($urlB)['body'], "P5SECRET-B-{$suffix}"), 'subscriber reads the article in the protected category');
+
+    // -------------------------------------------------------------------------------------------------
+    step('Access control: menu item (hidden, destination still protected)');
+    $home = $guest->request('index.php');
+    check(!str_contains($home['body'], $menuTitle), 'protected menu item hidden from guests');
+    check(!str_contains($reg2->request('index.php')['body'], $menuTitle), 'protected menu item hidden from members without the plan');
+    check(str_contains($reg->request('index.php')['body'], $menuTitle), 'subscriber sees the menu item');
+    foreach ([
+        'index.php?Itemid=' . $p5['menu'],
+        'index.php?option=com_content&view=article&id=' . $artD . '&Itemid=' . $p5['menu'],
+        'index.php?option=com_content&view=article&id=' . $artD,
+        'index.php?option=com_content&view=article&id=' . $artD . '&Itemid=101',
+    ] as $direct) {
+        $g = $guest->request($direct);
+        check(!str_contains($g['body'], "P5SECRET-D-{$suffix}") && (str_contains($g['url'], 'com_users') || str_contains($g['url'], 'login')), 'direct URL to the menu destination refused: ' . $direct, $g['url']);
+    }
+    $m = $reg->request('index.php?Itemid=' . $p5['menu']);
+    check(str_contains($m['body'], "P5SECRET-D-{$suffix}"), 'subscriber opens the menu destination');
+
+    // -------------------------------------------------------------------------------------------------
+    step('Access control: module');
+    $marker = "P5MODULE-{$suffix}";
+    check(!str_contains($guest->request('index.php')['body'], $marker), 'protected module hidden from guests');
+    check(!str_contains($reg2->request('index.php')['body'], $marker), 'protected module hidden from members without the plan');
+    check(str_contains($reg->request('index.php')['body'], $marker), 'subscriber sees the module');
+
+    // -------------------------------------------------------------------------------------------------
+    step('Access control: page cache isolation');
+    $p5['pagecache'] = (int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'cache'");
+    $db->query("UPDATE {$p}extensions SET enabled = 1 WHERE type = 'plugin' AND folder = 'system' AND element = 'cache'");
+    $guest2 = new Browser($url);
+    $guest2->request($urlA);
+    $reg->request($urlA);
+    $reg->request('index.php');
+    $g = $guest2->request($urlA);
+    check(!str_contains($g['body'], $secretA), 'with page caching on, a guest after a subscriber still gets the preview');
+    $g = $guest2->request('index.php');
+    check(!str_contains($g['body'], $marker) && !str_contains($g['body'], $menuTitle), 'with page caching on, the home page never shows member-only module or menu');
+    check(str_contains($reg->request($urlA)['body'], $secretA), 'with page caching on, the subscriber still reads the article');
+
+    // -------------------------------------------------------------------------------------------------
+    step('Access control: protected download (upload, IDOR, limit)');
+    $fileBody = "P5FILE-{$suffix}-" . bin2hex(random_bytes(8));
+    $tmpFile  = tempnam(sys_get_temp_dir(), 'jsmdl');
+    file_put_contents($tmpFile, $fileBody);
+    $form = $su->request('administrator/index.php?option=com_jsm&task=download.add');
+    $su->request('administrator/index.php?option=com_jsm&layout=edit&id=0', [
+        'task' => 'download.save', Browser::token($form['body']) => '1', 'jform[title]' => "P5 Guide {$suffix}", 'jform[plan_ids][0]' => (string) $paidPlan,
+        'jform[download_limit]' => '2', 'jform[state]' => '1', 'jform[file]' => new \CURLFile($tmpFile, 'text/plain', 'members guide.txt'),
+    ]);
+    @unlink($tmpFile);
+    $dl = $row("SELECT * FROM {$p}jsm_downloads WHERE title = 'P5 Guide {$suffix}'");
+    $p5['download'] = (int) ($dl['id'] ?? 0);
+    check($dl !== null && preg_match('#^downloads/\d{4}/\d{2}/[a-f0-9]{32}\.bin$#', (string) $dl['stored_path']) === 1, 'file stored under a random name');
+    $stored = dirname($site) . '/jsm_private/' . ($dl['stored_path'] ?? 'x');
+    check(is_file($stored) && file_get_contents($stored) === $fileBody && !str_starts_with(realpath($stored) ?: '', realpath($site)), 'file kept in private storage outside the web root');
+    check($dl !== null && $dl['original_name'] === 'members guide.txt' && $dl['sha256'] === hash('sha256', $fileBody), 'original name and checksum recorded');
+
+    $list = $reg->request('index.php?option=com_jsm&view=downloads');
+    check($list['status'] === 200 && str_contains($list['body'], "P5 Guide {$suffix}") && (bool) preg_match('/Cache-Control:[^\r\n]*no-store/i', $list['headers']), 'subscriber sees the download list (no-store)');
+    preg_match('/href="([^"]*download\.file[^"]*' . preg_quote((string) ($dl['file_token'] ?? 'none'), '/') . '[^"]*)"/', $list['body'], $lm);
+    $link = html_entity_decode($lm[1] ?? '');
+    check($link !== '' && !str_contains($list['body'], (string) ($dl['stored_path'] ?? 'none')), 'download link uses the public token, never the storage path');
+
+    $f = $reg->request($link);
+    check($f['status'] === 200 && $f['body'] === $fileBody, 'subscriber downloads the file', (string) $f['status']);
+    check((bool) preg_match('/Content-Disposition: attachment;[^\r\n]*members guide\.txt/i', $f['headers']) && (bool) preg_match('/Content-Type: application\/octet-stream/i', $f['headers']), 'sent as an attachment, text sent as octet-stream');
+    check((bool) preg_match('/X-Content-Type-Options: nosniff/i', $f['headers']) && (bool) preg_match('/Cache-Control:[^\r\n]*no-store/i', $f['headers']), 'nosniff and no-store on the file');
+
+    $noCsrf = preg_replace('/&[a-f0-9]{32}=1/', '', $link);
+    check($reg->request($noCsrf)['body'] !== $fileBody, 'link without the session token refused (no cross-site use of the allowance)');
+    $own   = Browser::token($reg2->request('index.php?option=com_jsm&view=profile')['body']);
+    $idor  = preg_replace('/&[a-f0-9]{32}=1/', '&' . $own . '=1', $link);
+    $r2    = $reg2->request($idor);
+    check($own !== '' && $r2['body'] !== $fileBody && !str_contains($r2['body'], $fileBody), 'another member with the link is refused (IDOR)');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_download_logs WHERE download_id = {$p5['download']} AND user_id = {$ids['reg2']} AND status = 'denied'") === 1, 'refusal logged');
+    $g = $guest->request($link);
+    check($g['body'] !== $fileBody && (str_contains($g['url'], 'com_users') || str_contains($g['url'], 'login')), 'guest is sent to login');
+    $forged = preg_replace('/token=[a-f0-9]{32}/', 'token=' . str_repeat('f', 32), $link);
+    check($reg->request($forged)['body'] !== $fileBody, 'forged token refused');
+    $traversal = preg_replace('/token=[a-f0-9]{32}/', 'token=..%2F..%2Fconfiguration.php', $link);
+    $t = $reg->request($traversal);
+    check(!str_contains($t['body'], 'JConfig') && $t['body'] !== $fileBody, 'path in the token refused');
+
+    // -------------------------------------------------------------------------------------------------
+    step('Access control: expired subscription loses access immediately');
+    $res = $db->query("SELECT id, status, end_date, grace_end FROM {$p}jsm_subscriptions WHERE user_id = {$ids['reg']} AND status IN ('active', 'grace')");
+    $p5['subs'] = $res ? $res->fetch_all(MYSQLI_ASSOC) : [];
+    check($p5['subs'] !== [], 'subscriber has an active subscription before expiry');
+    $db->query("UPDATE {$p}jsm_subscriptions SET status = 'active', end_date = '" . gmdate('Y-m-d H:i:s', time() - 40 * 86400) . "' WHERE user_id = {$ids['reg']} AND status IN ('active', 'grace')");
+    $e = $reg->request($urlA);
+    check(!str_contains($e['body'], $secretA) && str_contains($e['body'], 'This content is included in a membership plan'), 'past end date (status not yet updated by maintenance): article back to preview');
+    check(!str_contains($reg->request('index.php')['body'], $marker), 'past end date: module hidden');
+    check(!str_contains($reg->request($urlB)['body'], "P5SECRET-B-{$suffix}"), 'past end date: category article locked');
+    check($reg->request($link)['body'] !== $fileBody, 'past end date: download refused');
+    $db->query("UPDATE {$p}jsm_subscriptions SET status = 'expired' WHERE user_id = {$ids['reg']} AND id IN (" . implode(',', array_map(static fn ($s) => (int) $s['id'], $p5['subs']) ?: [0]) . ')');
+    check(!str_contains($reg->request($urlA)['body'], $secretA), 'expired status: article locked');
+
+    foreach ($p5['subs'] as $s) {
+        $db->query("UPDATE {$p}jsm_subscriptions SET status = '" . $db->real_escape_string($s['status']) . "', end_date = " . ($s['end_date'] === null ? 'NULL' : "'" . $s['end_date'] . "'") . ' WHERE id = ' . (int) $s['id']);
+    }
+
+    $p5['subs'] = [];
+    check(str_contains($reg->request($urlA)['body'], $secretA), 'access returns when the subscription is current again');
+
+    $f2 = $reg->request($link);
+    check($f2['body'] === $fileBody, 'second download within the limit');
+    $f3 = $reg->request($link);
+    check($f3['body'] !== $fileBody, 'third download refused (limit 2)');
+    check($one("SELECT GROUP_CONCAT(status ORDER BY id) FROM {$p}jsm_download_logs WHERE download_id = {$p5['download']} AND user_id = {$ids['reg']}") === 'served,denied,served,limit', 'every attempt logged', (string) $one("SELECT GROUP_CONCAT(status ORDER BY id) FROM {$p}jsm_download_logs WHERE download_id = {$p5['download']} AND user_id = {$ids['reg']}"));
+
+    $suDl = $su->request('administrator/index.php?option=com_jsm&view=downloads');
+    $su->request('administrator/index.php?option=com_jsm&view=downloads', ['task' => 'downloads.delete', 'cid' => [$p5['download']], 'boxchecked' => 1, Browser::token($suDl['body']) => 1]);
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_downloads WHERE id = {$p5['download']}") === 1 && is_file($stored), 'download with history cannot be deleted');
+
+    // -------------------------------------------------------------------------------------------------
     step('Joomla user deletion (plg_system_jsm)');
     $userList = $su->request('administrator/index.php?option=com_users&view=users');
     $su->request('administrator/index.php?option=com_users&view=users', ['task' => 'users.delete', 'cid' => [$ids['reg']], 'boxchecked' => 1, Browser::token($userList['body']) => 1]);
@@ -456,6 +713,62 @@ try {
 } finally {
     step('Cleanup');
     check(Browser::$phpNoise === [], 'no PHP warnings, notices or deprecations on any page', implode(' | ', Browser::$phpNoise));
+
+    // Phase 5 fixtures (children first; test site only).
+    foreach ($p5['subs'] as $s) {
+        $db->query("UPDATE {$p}jsm_subscriptions SET status = '" . $db->real_escape_string($s['status']) . "', end_date = " . ($s['end_date'] === null ? 'NULL' : "'" . $s['end_date'] . "'") . ' WHERE id = ' . (int) $s['id']);
+    }
+
+    if ($p5['pagecache'] !== null) {
+        $db->query("UPDATE {$p}extensions SET enabled = " . (int) $p5['pagecache'] . " WHERE type = 'plugin' AND folder = 'system' AND element = 'cache'");
+    }
+
+    $res = $db->query("SELECT id, stored_path FROM {$p}jsm_downloads WHERE title LIKE 'P5 Guide {$suffix}'");
+
+    foreach ($res ? $res->fetch_all() : [] as [$dlId, $dlPath]) {
+        @unlink(dirname($site) . '/jsm_private/' . $dlPath);
+        $db->query("DELETE FROM {$p}jsm_download_logs WHERE download_id = " . (int) $dlId);
+        $db->query("DELETE FROM {$p}jsm_plan_access WHERE resource_type = 'download' AND resource_id = " . (int) $dlId);
+        $db->query("DELETE FROM {$p}jsm_audit_logs WHERE entity_type = 'download' AND entity_id = " . (int) $dlId);
+        $db->query("DELETE FROM {$p}jsm_downloads WHERE id = " . (int) $dlId);
+    }
+
+    $resources = ['article' => $p5['articles'], 'category' => [$p5['cat']], 'menu' => [$p5['menu']], 'module' => [$p5['module']]];
+
+    foreach ($resources as $type => $rids) {
+        $in  = implode(',', array_map('intval', $rids) ?: [0]);
+        $res = $db->query("SELECT id FROM {$p}jsm_access_rules WHERE resource_type = '{$type}' AND resource_id IN ({$in})");
+
+        foreach ($res ? $res->fetch_all() : [] as [$ruleId]) {
+            $db->query("DELETE FROM {$p}jsm_audit_logs WHERE entity_type = 'access_rule' AND entity_id = " . (int) $ruleId);
+        }
+
+        $db->query("DELETE FROM {$p}jsm_access_rules WHERE resource_type = '{$type}' AND resource_id IN ({$in})");
+        $db->query("DELETE FROM {$p}jsm_plan_access WHERE resource_type = '{$type}' AND resource_id IN ({$in})");
+    }
+
+    if ($p5['articles'] !== []) {
+        $in = implode(',', array_map('intval', $p5['articles']));
+        $db->query("DELETE FROM {$p}content_frontpage WHERE content_id IN ({$in})");
+        $db->query("DELETE FROM {$p}content WHERE id IN ({$in})");
+    }
+
+    if ($p5['cat'] > 0) {
+        $db->query("DELETE FROM {$p}categories WHERE id = {$p5['cat']}");
+        $db->query("UPDATE {$p}categories SET rgt = rgt - 2 WHERE id = 1 AND rgt = " . ($p5['rootRgt'] + 2));
+    }
+
+    if ($p5['menu'] > 0) {
+        $db->query("DELETE FROM {$p}menu WHERE id = {$p5['menu']}");
+        $db->query("UPDATE {$p}menu SET rgt = rgt - 2 WHERE id = 1 AND rgt = " . ($p5['menuRgt'] + 2));
+    }
+
+    if ($p5['module'] > 0) {
+        $db->query("DELETE FROM {$p}modules_menu WHERE moduleid = {$p5['module']}");
+        $db->query("DELETE FROM {$p}modules WHERE id = {$p5['module']}");
+    }
+
+    check((int) $one("SELECT COUNT(*) FROM {$p}content WHERE alias LIKE 'p5-%-{$suffix}'") === 0 && (int) $one("SELECT COUNT(*) FROM {$p}jsm_downloads WHERE title LIKE 'P5 Guide {$suffix}'") === 0, 'access-control fixtures removed');
 
     foreach (array_keys($users) as $key) {
         if ((int) $one("SELECT COUNT(*) FROM {$p}users WHERE id = " . $ids[$key]) > 0) {

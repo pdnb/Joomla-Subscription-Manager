@@ -10,7 +10,7 @@ src/
     admin/
       access.xml, config.xml
       services/provider.php         DI bootstrap (site + admin)
-      sql/install.mysql.utf8.sql    18 tables
+      sql/install.mysql.utf8.sql    20 tables
       sql/updates/mysql/*.sql       schema migrations (one file per version)
       src/Domain/                   enums + value objects, no Joomla dependency
       src/Service/                  business services (DB via DatabaseInterface only)
@@ -22,8 +22,8 @@ src/
       src/Controller, Model, View   plans, plan, member dashboard, billing profile
       tmpl/, language/
     media/                          joomla.asset.json, css, js
-  plg_system_jsm/                   user lifecycle (1.1.0); route guard, cache bypass, menu/module filters (Phase 5)
-  plg_content_jsm/                  article restriction (Phase 5)
+  plg_system_jsm/                   user lifecycle (1.1.0); route guard, cache isolation, menu/module filters, feeds (1.4.0)
+  plg_content_jsm/                  article restriction: preview, notice, plugin output removal (1.4.0)
   plg_task_jsm/                     scheduled jobs (Phase 6)
   plg_jsmpayment_{bank,promptpay,gateway}/   payment adapters (1.3.0): bank transfer, PromptPay QR, hosted checkout (Stripe)
 build/build.php                     produces dist/pkg_jsm.zip
@@ -132,10 +132,41 @@ jsmpayment plugins ──onJsmPaymentGateways──▶ GatewayRegistry ──▶
 A webhook or return URL never sets a status. It only makes JSM ask the provider (`verifyPayment`), and the
 answer is applied only if it matches the stored payment. Lock order is unchanged (… → order → payment).
 
+## Phase 5 access layer
+
+```
+                 ┌──────────── plg_system_jsm ────────────┐        ┌── plg_content_jsm ──┐
+onAfterRoute ──▶ │ menu destination / category / format   │        │ onContentPrepare    │
+                 │ guard, hide menu items, feed marker    │        │ preview + notice    │
+onAfterCleanModuleList ─▶ drop protected modules           │        │ display events      │
+onAfterDispatch (feed) ─▶ placeholder text                 │        │ cleared when locked │
+onAfterRender / onPageCacheIsExcluded ─▶ no-store, no page │        └─────────┬───────────┘
+                 └───────────────────┬────────────────────┘                  │
+                                     ▼                                       ▼
+                     Access\AccessGate (bypass ACL, notice, "this page is protected" flag)
+                                     ▼
+              SubscriptionAccessService ◀── AccessRuleService (admin)   DownloadService ──▶ DownloadStorage
+              (#__jsm_access_rules, #__jsm_plan_access, live subscriptions)  (private path, log)
+```
+
+| Component | Responsibility |
+|---|---|
+| `SubscriptionAccessService` | Entitled plans per user (memoised per request), rule resolution (article → nearest category up the tree), decisions with a reason (`unrestricted`, `entitled`, `bypass`, `guest`, `no_plan`) |
+| `AccessRuleService` | Validates and saves rules with their plans (one transaction), on-site redirect check, audit |
+| `DownloadService` / `DownloadStorage` | Upload, replace, delete with history check; `authorize()` locks the row, checks plan and limit, logs, and returns the absolute path for streaming |
+| `Access\AccessGate` | Shared by both plugins: bypass permission, notice HTML, protected-page flag for cache headers |
+| `plg_content_jsm` | Locks article text in every `onContentPrepare` context that carries article text (including article modules, matched by introduction, and the Smart Search indexer); fails closed |
+| `plg_system_jsm` | Guards routes before the component runs, filters menus and modules, rewrites feed items, sets cache headers and page-cache exclusion |
+
+Joomla 6 contracts verified in the 6.0.3 source: `ContentPrepareEvent`, result-aware display events (results
+can only be appended; the plugin removes the `result` argument instead), `AfterCleanModuleListEvent::updateModules()`,
+`PageCache\IsExcludedEvent`, `SiteMenu` item `access` filtering, router `PROCESS_BEFORE` build rules, and
+`AbstractWebApplication::allowCache()`.
+
 ## ACL actions (`access.xml`)
 
 Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscription.manage`, `jsm.member.manage`,
-`jsm.reports.view`, `jsm.export`.
+`jsm.reports.view`, `jsm.export`, `jsm.access.bypass` (1.4.0).
 
 ## Phase plan
 
@@ -145,6 +176,6 @@ Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscriptio
 | 2 ✅ | Plans + features, plan categories, members (list, detail, profile, suspend, CSV), Joomla user integration plugin, frontend plan list/detail, billing profile. Plan → resource access mapping moved to Phase 5 with the access engine that uses it |
 | 3 ✅ | Subscription service and state transitions, orders with price snapshots, checkout, coupons, one-time billing, manual renewal, recurring renewal-order workflow, grace period, cancellation, plan changes; admin subscriptions/orders/coupons; member checkout, orders and actions |
 | 4 ✅ | `PaymentGatewayInterface`, bank / PromptPay / gateway (Stripe Checkout) plugins, verified callbacks, signed webhooks with replay protection and idempotency, slip storage, refunds, admin payments / methods / webhook events, member payment pages |
-| 5 | `SubscriptionAccessService`, content/system plugins, downloads, cache safety |
+| 5 ✅ | `SubscriptionAccessService`, access rules for articles, categories, menu items and modules, content plugin, system route guard, protected downloads with private storage and logs, cache isolation |
 | 6 | Renewal orders, task plugin, notifications via com_mails |
 | 7 | Reports, CSV, full test pass, docs, release ZIP |

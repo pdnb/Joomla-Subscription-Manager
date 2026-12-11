@@ -46,7 +46,10 @@ abstract class DatabaseTestCase extends TestCase
 
         // Minimal stand-in for Joomla's #__users (identity table owned by Joomla core).
         $db->setQuery('CREATE TABLE `jt_users` (`id` int NOT NULL AUTO_INCREMENT, `name` varchar(400) NOT NULL, `username` varchar(150) NOT NULL DEFAULT "", `email` varchar(100) NOT NULL, `block` tinyint NOT NULL DEFAULT 0, `registerDate` datetime NULL, `lastvisitDate` datetime NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')->execute();
-        $db->setQuery('CREATE TABLE `jt_categories` (`id` int NOT NULL AUTO_INCREMENT, `title` varchar(255) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB')->execute();
+        $db->setQuery('CREATE TABLE `jt_categories` (`id` int NOT NULL AUTO_INCREMENT, `title` varchar(255) NOT NULL, `extension` varchar(50) NOT NULL DEFAULT "com_jsm", `parent_id` int NOT NULL DEFAULT 0, `lft` int NOT NULL DEFAULT 0, `rgt` int NOT NULL DEFAULT 0, `level` int NOT NULL DEFAULT 1, `published` tinyint NOT NULL DEFAULT 1, PRIMARY KEY (`id`)) ENGINE=InnoDB')->execute();
+        $db->setQuery('CREATE TABLE `jt_content` (`id` int NOT NULL AUTO_INCREMENT, `catid` int NOT NULL DEFAULT 0, `title` varchar(255) NOT NULL, `introtext` mediumtext NOT NULL, `fulltext` mediumtext NOT NULL, `state` tinyint NOT NULL DEFAULT 1, PRIMARY KEY (`id`), KEY `idx_catid` (`catid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')->execute();
+        $db->setQuery('CREATE TABLE `jt_menu` (`id` int NOT NULL AUTO_INCREMENT, `client_id` tinyint NOT NULL DEFAULT 0, `title` varchar(255) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB')->execute();
+        $db->setQuery('CREATE TABLE `jt_modules` (`id` int NOT NULL AUTO_INCREMENT, `client_id` tinyint NOT NULL DEFAULT 0, `title` varchar(100) NOT NULL, `module` varchar(50) NOT NULL DEFAULT "mod_custom", `position` varchar(50) NOT NULL DEFAULT "", `published` tinyint NOT NULL DEFAULT 1, PRIMARY KEY (`id`)) ENGINE=InnoDB')->execute();
         $db->setQuery('CREATE TABLE `jt_viewlevels` (`id` int unsigned NOT NULL AUTO_INCREMENT, `title` varchar(100) NOT NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB')->execute();
         $db->setQuery("INSERT INTO `jt_viewlevels` (id, title) VALUES (1, 'Public'), (2, 'Registered'), (3, 'Special')")->execute();
 

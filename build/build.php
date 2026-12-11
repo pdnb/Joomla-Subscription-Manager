@@ -17,6 +17,7 @@ $version = (string) simplexml_load_file($src . '/pkg_jsm.xml')->version;
 $extensions = [
     'com_jsm'                 => 'com_jsm.zip',
     'plg_system_jsm'          => 'plg_system_jsm.zip',
+    'plg_content_jsm'         => 'plg_content_jsm.zip',
     'plg_jsmpayment_bank'      => 'plg_jsmpayment_bank.zip',
     'plg_jsmpayment_promptpay' => 'plg_jsmpayment_promptpay.zip',
     'plg_jsmpayment_gateway'   => 'plg_jsmpayment_gateway.zip',

@@ -7,6 +7,7 @@ parameters:
         - src/com_jsm/admin/services
         - src/com_jsm/site/src
         - src/plg_system_jsm/src
+        - src/plg_content_jsm/src
         - src/plg_jsmpayment_bank/src
         - src/plg_jsmpayment_promptpay/src
         - src/plg_jsmpayment_gateway/src

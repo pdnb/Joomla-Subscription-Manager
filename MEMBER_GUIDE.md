@@ -50,8 +50,8 @@ are managed in your user account (**Edit your account**).
 ## My Membership
 
 **My Membership** (login required) shows whether your membership is active and lists your subscriptions
-with their status, start date and end date. From there you can open your orders, your billing profile or
-the plan list.
+with their status, start date and end date. From there you can open your orders, your billing profile,
+Protected Downloads or the plan list.
 
 Each subscription offers the actions that apply to it:
 
@@ -70,6 +70,20 @@ the subscription expires; renewing then starts a new period.
 
 If an administrator has suspended your member account, the page says so and you have no active membership
 until it is reactivated.
+
+## Members-only content
+
+Some articles, categories, menu items and modules are for members of certain plans. Without such a
+membership you see a short preview or a notice with a link to the plans (and a login link if you are not
+logged in). As soon as your membership is active you see everything it includes; when it expires (after any
+grace period) the content is locked again.
+
+## Protected Downloads
+
+**Protected Downloads** (login required) lists the files for members. Files included in your active plans
+have a **Download** button; others show which plans include them. Some files can be downloaded only a limited
+number of times; the page shows how many downloads you have left. Download links work only for you, while
+you are logged in.
 
 ## Billing profile
 

@@ -1,4 +1,4 @@
-# API Documentation (v1.3.0)
+# API Documentation (v1.4.0)
 
 JSM has no public REST API. Its integration points are the payment webhook endpoint, the payment return
 page, a plugin event for payment gateways, and the PHP services inside the component.
@@ -33,6 +33,21 @@ GET /index.php?option=com_jsm&view=paymentresult&number=<payment number>[&cancel
 This page needs a login and shows only the member's own payment (anything else is a 404). For an open
 provider payment it verifies the payment with the provider before showing the stored status. Query
 parameters are never taken as proof of payment.
+
+## HTTP: protected download
+
+`GET index.php?option=com_jsm&task=download.file&token=<32 hex>&<session CSRF token>=1`
+
+Login required. The link is printed on the *Protected Downloads* page for the logged-in member. Results:
+
+| Case | Response |
+|---|---|
+| Guest | 303 to the Joomla login |
+| Missing CSRF token | 303 to the downloads page with an error |
+| Unknown, malformed or unpublished token | 303 to the downloads page, "Download not found" |
+| Not in the member's active plans | 303 with an error; logged `denied` |
+| Limit reached | 303 with an error; logged `limit` |
+| Allowed | 200, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`, `Cache-Control: private, no-store`; logged `served` |
 
 ## Member and admin tasks
 
@@ -104,6 +119,9 @@ a fake client.
 | `payments()` → `PaymentService` | `methods()`, `availableMethods($order)`, `setMethodState()`, `saveMethod()`, `start($orderId, $userId, $plugin, $urls, $email)`, `resumeUrl()`, `cancelByUser()`, `submitSlip()`, `approve($id, $officerId, $note, $amountReceived)`, `reject()`, `reconcile($id, $actorType, $actorId)`, `applyVerification()`, `expireDue()`, `get()`, `getForUser()`, `findByNumber()`, `findByProviderReference()`, `listForUser()`, `transactions()`, `webhookEvents()` |
 | `refunds()` → `RefundService` | `refund($paymentId, $adminId, $amount, $reason, $externalReference)`, `settle($transactionId, RefundResult, ...)`, `findRefund()`, `remaining($payment)` |
 | `webhooks()` → `WebhookService` | `receive($provider, WebhookRequest): array{status, message}` |
+| `access()` → `SubscriptionAccessService` | `hasActiveSubscription($userId, ?$planId)`, `canAccessPlan()`, `getUserPlans()`, `getUserEntitlements()` → `{plans, resources: {article, category, menu, module, download}}`, `getResourceRestriction(ResourceType, $id, ?$categoryId)` → `?Restriction`, `canAccessResource($userId, ResourceType, $id, $bypass, ?$categoryId)` → `AccessDecision{granted, reason, restriction}` |
+| `accessRules()` → `AccessRuleService` | `get()`, `save($input, $actorId, $id)`, `delete()`, `planIds($type, $id)` |
+| `downloads()` → `DownloadService` | `get()`, `save($input, ?$file, $actorId, $id)`, `delete()`, `listForUser($userId, $bypass)`, `authorize($token, $userId, $bypass, $ip, $userAgent)`, `logs()` |
 
 `reconcile()` and `applyVerification()` return `fulfilled`, `already`, `unapplied`, `late`, `mismatch` or
 `none` (constants on `PaymentService`). Member-facing methods take the user id from the session and treat
