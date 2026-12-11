@@ -11,16 +11,22 @@
   - Groups that can log in to the administrator or administer the site (`core.login.admin`, `core.admin`)
     cannot be mapped.
   - `UserGroupSync` runs inside the transaction of each subscription or member status change, writes
-    `#__user_usergroup_map` directly (idempotent, no user events or mail) and audits changes as
-    `member.groups_sync`.
-  - Saving a plan with a changed group set re-syncs existing members in the same request.
+    `#__user_usergroup_map` directly (idempotent, no user events or mail) and audits each member whose groups
+    changed as `member.groups_sync`.
+  - Saving a plan with a changed group set re-syncs, in the same transaction as the plan row, only the members
+    it affects: those with an active or grace subscription on the plan and those holding an added or removed
+    group. It is audited once as `plan.groups_change` (old and new groups, member totals). A refused group
+    saves nothing, the plan row included.
+  - The group picker hides groups with `core.admin` or `core.login.admin`; the server still refuses them.
 - **Task routine `jsm.users.groups`** (*JSM - Sync user groups*) in `plg_task_jsm`, also on the Automation page:
-  a safety net that reconciles every member in batches. Summary: `users`, `added`, `removed`.
+  a safety net that reconciles every member in batches. Summary: `users`, `added`, `removed`; a sweep that
+  changed anything writes one `member.groups_reconcile` audit row.
 - English and Thai strings; `UserGroupSyncTest`; install test checks the new table and 26 foreign keys.
 
 ### Changed
 - Version 1.8.0 for the package, component and all seven plugins. `sql/updates/mysql/1.8.0.sql` creates the
   table.
+- `PlanService::save()` runs through the shared `TransactionRunner`, so it joins an open transaction.
 
 ## [1.7.0] - 2026-12-11 (2C2P payment gateway)
 

@@ -153,7 +153,7 @@ onAfterRender / onPageCacheIsExcluded ─▶ no-store, no page │        └─
 |---|---|
 | `SubscriptionAccessService` | Entitled plans per user (memoised per request), rule resolution (article → nearest category up the tree), decisions with a reason (`unrestricted`, `entitled`, `bypass`, `guest`, `no_plan`) |
 | `AccessRuleService` | Validates and saves rules with their plans (one transaction), on-site redirect check, audit |
-| `UserGroupSync` (1.8.0) | Plan to Joomla user group mapping (`#__jsm_plan_usergroups`); keeps members in the groups of their entitled plans, writing `#__user_usergroup_map` inside the status-change transaction; removes only groups mapped to some plan; `reconcileAll` backs the `jsm.users.groups` routine |
+| `UserGroupSync` (1.8.0) | Plan to Joomla user group mapping (`#__jsm_plan_usergroups`); keeps members in the groups of their entitled plans, writing `#__user_usergroup_map` inside the status-change transaction; removes only groups mapped to some plan; `savePlan`/`changePlanGroups` save a mapping change with the plan in one transaction and resync only the affected members; `reconcileAll` backs the `jsm.users.groups` routine |
 | `DownloadService` / `DownloadStorage` | Upload, replace, delete with history check; `authorize()` locks the row, checks plan and limit, logs, and returns the absolute path for streaming |
 | `Access\AccessGate` | Shared by both plugins: bypass permission, notice HTML, protected-page flag for cache headers |
 | `plg_content_jsm` | Locks article text in every `onContentPrepare` context that carries article text (including article modules, matched by introduction, and the Smart Search indexer); fails closed |

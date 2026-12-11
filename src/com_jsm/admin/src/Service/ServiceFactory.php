@@ -122,7 +122,7 @@ final class ServiceFactory
 
     public function plans(?string $defaultCurrency = null): PlanService
     {
-        return new PlanService($this->db, $this->clock, $this->auditLog(), $defaultCurrency ?? $this->settings()->defaultCurrency);
+        return new PlanService($this->db, $this->clock, $this->auditLog(), $defaultCurrency ?? $this->settings()->defaultCurrency, $this->transactions());
     }
 
     public function planCatalog(): PlanCatalogService

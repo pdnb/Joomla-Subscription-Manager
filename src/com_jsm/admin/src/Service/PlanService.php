@@ -27,16 +27,24 @@ final class PlanService
     /** Columns whose changes are written to the audit log. */
     private const AUDITED = ['title', 'plan_type', 'price', 'currency', 'interval_unit', 'interval_count', 'duration_days', 'trial_days', 'is_lifetime', 'grace_days', 'allow_auto_renew', 'state', 'access'];
 
+    private readonly TransactionRunner $tx;
+
+    /**
+     * @param TransactionRunner|null $tx the request's shared runner, so a save can join an outer transaction
+     *                                   (plan + user group mapping); a private one when omitted
+     */
     public function __construct(
         private readonly DatabaseInterface $db,
         private readonly Clock $clock,
         private readonly AuditLogService $audit,
-        private readonly string $defaultCurrency
+        private readonly string $defaultCurrency,
+        ?TransactionRunner $tx = null
     ) {
+        $this->tx = $tx ?? new TransactionRunner($db);
     }
 
     /**
-     * Creates or updates a plan and replaces its feature list, atomically.
+     * Creates or updates a plan and replaces its feature list, atomically (joins an open transaction).
      *
      * @param array<string, mixed> $input
      * @throws ValidationException|NotFoundException
@@ -60,9 +68,7 @@ final class PlanService
         unset($record['features']);
         $stamp = $now->format(DateRange::DB_FORMAT);
 
-        $this->db->transactionStart();
-
-        try {
+        return $this->tx->run(function () use ($record, $stamp, $actorId, $id, $old, $features): int {
             $row = (object) $record;
             $row->modified    = $stamp;
             $row->modified_by = $actorId;
@@ -94,13 +100,8 @@ final class PlanService
                 );
             }
 
-            $this->db->transactionCommit();
-        } catch (\Throwable $e) {
-            $this->db->transactionRollback();
-            throw $e;
-        }
-
-        return $id;
+            return $id;
+        });
     }
 
     public function find(int $id): ?object
