@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.8.1] - 2026-12-11
+
+### Fixed
+- The suspend button on the admin Subscription page read "Suspend member" although it suspends only that
+  subscription. It now reads "Suspend subscription" (th-TH: "ระงับการใช้งานรายการนี้"). The Member page keeps
+  "Suspend member".
+- The dashboard Recent Transactions and Upcoming Expirations cards are now full width, stacked. Side by side,
+  the transactions table overflowed and the Amount column was cut off at common laptop widths.
+
 ## [1.8.0] - 2026-12-11 (Plan user groups)
 
 ### Added

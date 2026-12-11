@@ -1,0 +1,1 @@
+-- JSM 1.8.1: no schema changes (admin wording and dashboard layout only).

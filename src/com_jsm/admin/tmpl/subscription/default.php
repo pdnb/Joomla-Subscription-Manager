@@ -55,7 +55,7 @@ $row  = static fn (string $label, string $html): string => '<dt class="col-5">' 
                         <p class="small text-muted"><?php echo Text::_('COM_JSM_SUBSCRIPTION_ACTION_HELP'); ?></p>
                         <div class="d-flex flex-wrap gap-2">
                             <?php if (\in_array($s->status, ['active', 'grace'], true)) : ?>
-                                <button type="submit" name="task" value="subscription.suspend" class="btn btn-warning"><?php echo Text::_('COM_JSM_ACTION_SUSPEND'); ?></button>
+                                <button type="submit" name="task" value="subscription.suspend" class="btn btn-warning"><?php echo Text::_('COM_JSM_ACTION_SUSPEND_SUBSCRIPTION'); ?></button>
                             <?php endif; ?>
                             <?php if ($s->status === 'suspended') : ?>
                                 <button type="submit" name="task" value="subscription.resume" class="btn btn-success"><?php echo Text::_('COM_JSM_ACTION_RESUME'); ?></button>
