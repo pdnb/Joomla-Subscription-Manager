@@ -77,6 +77,65 @@ final class LanguageTest extends TestCase
         self::assertSame([], array_values(array_unique($missing)));
     }
 
+    /**
+     * Plugins: English and Thai carry the same keys in each file, and every PLG_ key a plugin's code or manifest
+     * uses is defined in its own language files.
+     */
+    public function testPluginLanguagesMatchAndCoverTheirCode(): void
+    {
+        $plugins = glob(self::ROOT . '/../plg_*', GLOB_ONLYDIR) ?: [];
+        self::assertNotSame([], $plugins);
+
+        foreach ($plugins as $dir) {
+            $name  = basename($dir);
+            $known = [];
+
+            foreach (['%s.ini', '%s.sys.ini'] as $pattern) {
+                $file = \sprintf($pattern, $name);
+                $en   = self::pluginKeys($dir . '/language/en-GB/' . $file);
+                $th   = self::pluginKeys($dir . '/language/th-TH/' . $file);
+
+                self::assertSame([], array_values(array_diff($en, $th)), $name . '/' . $file . ': missing in th-TH');
+                self::assertSame([], array_values(array_diff($th, $en)), $name . '/' . $file . ': missing in en-GB');
+                $known += array_flip($en);
+            }
+
+            $missing = [];
+            $files   = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
+
+            foreach ($files as $file) {
+                if (!\in_array($file->getExtension(), ['php', 'xml'], true)) {
+                    continue;
+                }
+
+                foreach (file($file->getPathname()) ?: [] as $line) {
+                    // Scheduler routines name a prefix (…_TITLE / …_DESC are appended by Joomla).
+                    if (str_contains($line, 'langConstPrefix')) {
+                        continue;
+                    }
+
+                    preg_match_all("/\\b(PLG_[A-Z0-9_]*[A-Z0-9])\\b(?!_?['\"]\\s*\\.)/", $line, $m);
+
+                    foreach ($m[1] as $key) {
+                        if (!isset($known[$key])) {
+                            $missing[] = $name . ': ' . $key;
+                        }
+                    }
+                }
+            }
+
+            self::assertSame([], array_values(array_unique($missing)));
+        }
+    }
+
+    /** @return list<string> */
+    private static function pluginKeys(string $path): array
+    {
+        self::assertFileExists($path);
+
+        return array_keys(parse_ini_file($path, false, INI_SCANNER_RAW) ?: []);
+    }
+
     /** @return list<string> */
     private static function keys(string $relative): array
     {

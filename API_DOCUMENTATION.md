@@ -1,4 +1,4 @@
-# API Documentation (v1.6.0)
+# API Documentation (v1.7.0)
 
 JSM has no public REST API. Its integration points are the payment webhook endpoint, the payment return
 page, a plugin event for payment gateways, and the PHP services inside the component.
@@ -96,7 +96,7 @@ Namespace `Jsm\Component\Jsm\Administrator\Payment`.
 | Method | Contract |
 |---|---|
 | `getName(): string` | Plugin element (`bank`, `promptpay`, `gateway`). |
-| `capabilities(): GatewayCapabilities` | `manualVerification`, `refunds`, `recurring`, `webhooks`, `slipUpload`, `currencies` (null = any). |
+| `capabilities(): GatewayCapabilities` | `manualVerification`, `refunds`, `recurring`, `webhooks`, `slipUpload`, `currencies` (null = any), `postReturn` (1.7.0: the provider returns the payer with a cross-site POST, so JSM gives it the public return bounce `task=return.receive` as return URL). A hosted gateway without `refunds` gets refunds recorded manually with a required reference. |
 | `configurationErrors(): array` | Language keys of missing or invalid settings; empty when usable. A method can't be published or used otherwise. |
 | `createPayment(PaymentContext): PaymentInstruction` | Starts a payment. Returns `redirect` (an https URL, provider reference), `instructions` or `qr` with display data, and an optional expiry. Throws `GatewayException`. |
 | `verifyPayment(PaymentContext): VerificationResult` | Authoritative status from the provider: `paid`, `pending`, `failed`, `expired` or `manual`, with provider reference, amount, charge reference and client reference. JSM compares these with the stored payment. |
@@ -105,7 +105,8 @@ Namespace `Jsm\Component\Jsm\Administrator\Payment`.
 
 Value objects: `PaymentContext` (payment id and number, idempotency key, `Money` amount, order number,
 description, now, latest allowed expiry, provider reference, return and cancel URLs, payer email,
-`saveForRenewal` (1.5.0)), `VerificationResult::savedMethodReference` (1.5.0),
+`saveForRenewal` (1.5.0), `expiresAt` and `redirectUrl` (1.7.0: the stored payment window and checkout URL)),
+`VerificationResult::savedMethodReference` (1.5.0),
 `PaymentInstruction`, `VerificationResult`, `WebhookRequest` (raw body, lower-cased headers, received time),
 `WebhookEvent`, `RefundRequest`, `RefundResult`. Outbound HTTP goes through the `HttpClient` interface
 (`JoomlaHttpClient` wraps Joomla's `HttpFactory` and refuses non-HTTPS URLs), so adapters are unit-tested with

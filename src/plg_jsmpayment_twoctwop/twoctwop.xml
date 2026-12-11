@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="plugin" group="jsmpayment" method="upgrade">
+	<name>plg_jsmpayment_twoctwop</name>
+	<author>JSM Project</author>
+	<creationDate>2026-12</creationDate>
+	<copyright>(C) 2026 JSM Project</copyright>
+	<license>GNU General Public License version 2 or later</license>
+	<version>1.7.0</version>
+	<description>PLG_JSMPAYMENT_TWOCTWOP_XML_DESCRIPTION</description>
+	<namespace path="src">Jsm\Plugin\JsmPayment\TwoCTwoP</namespace>
+	<files>
+		<folder plugin="twoctwop">services</folder>
+		<folder>src</folder>
+		<folder>language</folder>
+	</files>
+	<languages folder="language">
+		<language tag="en-GB">en-GB/plg_jsmpayment_twoctwop.ini</language>
+		<language tag="en-GB">en-GB/plg_jsmpayment_twoctwop.sys.ini</language>
+		<language tag="th-TH">th-TH/plg_jsmpayment_twoctwop.ini</language>
+		<language tag="th-TH">th-TH/plg_jsmpayment_twoctwop.sys.ini</language>
+	</languages>
+	<config>
+		<fields name="params">
+			<fieldset name="basic">
+				<field name="mode" type="radio" label="PLG_JSMPAYMENT_TWOCTWOP_FIELD_MODE" default="sandbox" layout="joomla.form.field.radio.switcher" validate="options">
+					<option value="sandbox">PLG_JSMPAYMENT_TWOCTWOP_MODE_SANDBOX</option>
+					<option value="production">PLG_JSMPAYMENT_TWOCTWOP_MODE_PRODUCTION</option>
+				</field>
+				<field name="merchant_id" type="text" label="PLG_JSMPAYMENT_TWOCTWOP_FIELD_MERCHANT_ID" description="PLG_JSMPAYMENT_TWOCTWOP_FIELD_MERCHANT_ID_DESC" default="" filter="string" autocomplete="off" />
+				<field name="secret_key" type="password" label="PLG_JSMPAYMENT_TWOCTWOP_FIELD_SECRET_KEY" description="PLG_JSMPAYMENT_TWOCTWOP_FIELD_SECRET_KEY_DESC" filter="raw" autocomplete="off" />
+				<field name="currencies" type="text" label="PLG_JSMPAYMENT_TWOCTWOP_FIELD_CURRENCIES" description="PLG_JSMPAYMENT_TWOCTWOP_FIELD_CURRENCIES_DESC" default="THB" filter="string" />
+				<field name="payment_channels" type="text" label="PLG_JSMPAYMENT_TWOCTWOP_FIELD_CHANNELS" description="PLG_JSMPAYMENT_TWOCTWOP_FIELD_CHANNELS_DESC" default="" filter="string" />
+				<field name="locale" type="list" label="PLG_JSMPAYMENT_TWOCTWOP_FIELD_LOCALE" default="" validate="options">
+					<option value="">PLG_JSMPAYMENT_TWOCTWOP_LOCALE_AUTO</option>
+					<option value="th">PLG_JSMPAYMENT_TWOCTWOP_LOCALE_TH</option>
+					<option value="en">PLG_JSMPAYMENT_TWOCTWOP_LOCALE_EN</option>
+				</field>
+				<field name="api_version" type="list" label="PLG_JSMPAYMENT_TWOCTWOP_FIELD_API_VERSION" description="PLG_JSMPAYMENT_TWOCTWOP_FIELD_API_VERSION_DESC" default="4.3" validate="options">
+					<option value="4.3">4.3</option>
+					<option value="4.5">4.5</option>
+				</field>
+			</fieldset>
+		</fields>
+	</config>
+</extension>

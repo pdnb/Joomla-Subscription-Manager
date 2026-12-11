@@ -260,6 +260,7 @@ check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND 
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'content' AND element = 'jsm'") === 1, 'plg_content_jsm installed and enabled (1.4.0)');
 check($hasTable('jsm_downloads') && $hasTable('jsm_download_logs') && $hasIndex('jsm_downloads', 'idx_token') && $hasFk('fk_jsm_download_logs_download'), 'protected download tables, token index and log foreign key present (1.4.0)');
 check($hasTable('jsm_charge_attempts') && $hasTable('jsm_task_runs') && $hasIndex('jsm_charge_attempts', 'idx_idempotency') && $hasColumn('jsm_notifications', 'locked_until') && $hasIndex('jsm_notifications', 'idx_related'), 'renewal attempt, task run and notification queue schema present (1.5.0)');
+check($one("SELECT CONCAT(plugin, ':', state) FROM {$p}jsm_payment_methods WHERE plugin = 'twoctwop'") === 'twoctwop:0' && (int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'twoctwop'") === 1, '2C2P plugin installed and enabled, its method seeded unpublished (1.7.0)');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'task' AND element = 'jsm'") === 1, 'plg_task_jsm installed and enabled (1.5.0)');
 check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm' AND language = '' AND subject LIKE 'COM\\_JSM\\_MAIL\\_%' AND params LIKE '%\"tags\"%'") === 15, '15 JSM mail templates registered with their tags', (string) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm'"));
 
@@ -302,6 +303,9 @@ foreach ([
     'plugins/jsmpayment/promptpay/src/Gateway/PromptPayPayload.php',
     'plugins/jsmpayment/gateway/src/Gateway/StripeCheckoutGateway.php',
     'plugins/jsmpayment/gateway/language/th-TH/plg_jsmpayment_gateway.ini',
+    'plugins/jsmpayment/twoctwop/src/Gateway/TwoCTwoPGateway.php',
+    'plugins/jsmpayment/twoctwop/language/th-TH/plg_jsmpayment_twoctwop.ini',
+    'components/com_jsm/src/Controller/ReturnController.php',
     'plugins/content/jsm/src/Extension/Jsm.php',
     'plugins/content/jsm/language/th-TH/plg_content_jsm.ini',
     'plugins/task/jsm/src/Extension/Jsm.php',
@@ -330,6 +334,8 @@ $hook = $url . '/index.php?option=com_jsm&task=webhook.receive&provider=';
 $r    = httpPost($hook . 'gateway', '{"id":"evt_forged","type":"checkout.session.completed"}', ['Stripe-Signature: t=1,v1=00']);
 check($r['status'] === 400 && str_contains($r['body'], 'rejected'), 'webhook reachable without login; unsigned event rejected with 400', $r['status'] . ' ' . substr($r['body'], 0, 120));
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_webhook_events WHERE provider = 'gateway' AND status = 'rejected' AND signature_valid = 0 AND payload IS NULL") >= 1, 'rejected webhook logged without its payload');
+$r = httpPost($hook . 'twoctwop', '{"payload":"e30.e30.AAAA"}', ['Content-Type: application/json']);
+check($r['status'] === 400, 'unconfigured 2C2P refuses notifications (1.7.0)', (string) $r['status']);
 $r = httpPost($hook . 'bank', '{}');
 check($r['status'] === 404, 'manual methods expose no webhook', (string) $r['status']);
 [$status] = httpStatus($hook . 'gateway');
@@ -493,7 +499,7 @@ check($schema() === $version, 'schema version ' . $version, (string) $schema());
 check($hasIndex('jsm_plans', 'idx_catalog'), 'postflight repaired the index missing from retained older tables');
 check($hasColumn('jsm_subscriptions', 'pending_plan_id') && $hasFk('fk_jsm_subscriptions_pending_plan'), 'postflight repaired the 1.2.0 column and foreign key on retained 1.1.0 tables');
 check($hasColumn('jsm_payments', 'instructions') && $hasColumn('jsm_transactions', 'idempotency_key') && $hasIndex('jsm_transactions', 'idx_idempotency') && $hasColumn('jsm_transactions', 'note') && $hasColumn('jsm_transactions', 'modified'), 'postflight repaired the 1.3.0 payment columns on retained 1.2.0 tables');
-check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND enabled = 1") === 3, 'payment plugins enabled again after reinstall');
+check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND enabled = 1") === 4 && $one("SELECT COUNT(*) FROM {$p}jsm_payment_methods WHERE plugin = 'twoctwop'") === '1', 'payment plugins enabled again and the 2C2P method present after reinstall');
 check($hasTable('jsm_downloads') && $hasTable('jsm_download_logs'), 'download tables created on retained 1.3.0 tables');
 check($hasTable('jsm_charge_attempts') && $hasTable('jsm_task_runs') && $hasFk('fk_jsm_charge_attempts_subscription') && $jsmTables() === 22, 'renewal tables created on retained 1.4.0 tables');
 check($hasColumn('jsm_notifications', 'locked_until') && $hasColumn('jsm_notifications', 'modified') && $hasIndex('jsm_notifications', 'idx_related'), 'postflight repaired the 1.5.0 notification columns on retained 1.4.0 tables');

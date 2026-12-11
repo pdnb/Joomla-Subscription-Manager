@@ -454,6 +454,59 @@ try {
     @unlink($png);
 
     // -------------------------------------------------------------------------------------------------
+    step('2C2P: return bounce, notifications and publishing (1.7.0)');
+    // 2C2P posts the payer back cross-site, without the session cookie: the bounce must answer a guest POST with
+    // a redirect to the result page, take only the number from the query string and ignore the body.
+    $guest  = new Browser($url);
+    $number = 'JSM-P261211-AB12CD34';
+    $bounce = $guest->request('index.php?option=com_jsm&task=return.receive&number=' . $number, ['paymentResponse' => base64_encode('{"respCode":"0000","invoiceNo":"forged"}')], false);
+    check(\in_array($bounce['status'], [302, 303], true) && preg_match('/^Location: .*paymentresult.*number=' . $number . '/mi', $bounce['headers']) === 1, 'guest POST to the return bounce is redirected to the result page', (string) $bounce['status']);
+    $bad = $guest->request('index.php?option=com_jsm&task=return.receive&number=' . rawurlencode('<script>'), ['x' => 1], false);
+    check(preg_match('/^Location: .*(view=payments|\/payments)\s*$/mi', $bad['headers']) === 1 && !str_contains($bad['headers'], 'script'), 'a malformed number goes to the payment list');
+
+    // The plugin is enabled by the package but unconfigured: notifications are refused and logged.
+    $notify = static function (string $body) use ($url): int {
+        $ch = curl_init($url . '/index.php?option=com_jsm&task=webhook.receive&provider=twoctwop');
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30]);
+        curl_exec($ch);
+
+        return (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    };
+    $twoParams = (string) $one("SELECT params FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'twoctwop'");
+    check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'twoctwop'") === 1, '2C2P plugin installed and enabled');
+    check($notify('{"payload":"x.y.z"}') === 400, 'notification to an unconfigured 2C2P plugin is rejected');
+
+    // Dummy sandbox credentials (never used against 2C2P here): a forged signature is still rejected.
+    $secret = str_repeat('A1', 32);
+    $cfg    = json_encode(['mode' => 'sandbox', 'merchant_id' => 'JSMLIVE', 'secret_key' => $secret, 'currencies' => 'THB', 'api_version' => '4.3']);
+    $db->query("UPDATE {$p}extensions SET params = '" . $db->real_escape_string($cfg) . "' WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'twoctwop'");
+    $b64    = static fn (string $s): string => rtrim(strtr(base64_encode($s), '+/', '-_'), '=');
+    $jwt    = static function (array $payload, string $key) use ($b64): string {
+        $hp = $b64('{"alg":"HS256","typ":"JWT"}') . '.' . $b64(json_encode($payload));
+
+        return $hp . '.' . $b64(hash_hmac('sha256', $hp, $key, true));
+    };
+    check($notify(json_encode(['payload' => $jwt(['merchantID' => 'JSMLIVE', 'invoiceNo' => 'P261211AB12CD34', 'respCode' => '0000'], 'forged-key-' . $suffix)])) === 400, 'forged 2C2P notification is rejected');
+    check($notify(json_encode(['payload' => $jwt(['merchantID' => 'JSMLIVE', 'invoiceNo' => 'P000000NOPAY' . strtoupper($suffix), 'respCode' => '0000', 'tranRef' => $suffix], $secret)])) === 200, 'signed notification for an unknown invoice is accepted and ignored');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_webhook_events WHERE provider = 'twoctwop' AND status = 'rejected' AND received_at >= '{$liveStarted}'") >= 2, 'rejected notifications are logged');
+
+    $twoMethod = (int) $one("SELECT id FROM {$p}jsm_payment_methods WHERE plugin = 'twoctwop'");
+    $methods   = $su->request('administrator/index.php?option=com_jsm&view=paymentmethods');
+    check(str_contains($methods['body'], 'task=webhook.receive&amp;provider=twoctwop'), 'payment methods page lists the 2C2P notification URL');
+    $su->request('administrator/index.php?option=com_jsm&view=paymentmethods', ['task' => 'paymentmethod.publish', 'id' => $twoMethod, Browser::token($methods['body']) => 1]);
+    check((int) $one("SELECT state FROM {$p}jsm_payment_methods WHERE id = {$twoMethod}") === 1, 'configured 2C2P method published');
+    // The first member already holds the paid plan: the second one checks out and then cancels, so later
+    // access steps still see a member without the plan.
+    $checkout  = $other->request('index.php?option=com_jsm&view=checkout&plan_id=' . $paidPlan);
+    $other->request('index.php?option=com_jsm', ['task' => 'checkout.place', Browser::token($checkout['body']) => 1, 'plan_id' => $paidPlan]);
+    $twoOrder  = (int) $one("SELECT id FROM {$p}jsm_orders WHERE user_id = {$ids['reg2']} AND status = 'pending' ORDER BY id DESC LIMIT 1");
+    $orderPage = $other->request('index.php?option=com_jsm&view=order&id=' . $twoOrder);
+    check($twoOrder > 0 && str_contains($orderPage['body'], 'value="twoctwop"'), 'order page offers 2C2P');
+    $other->request('index.php?option=com_jsm', ['task' => 'order.cancel', 'id' => $twoOrder, Browser::token($orderPage['body']) => 1]);
+    check($one("SELECT status FROM {$p}jsm_orders WHERE id = {$twoOrder}") === 'cancelled'
+        && (int) $one("SELECT COUNT(*) FROM {$p}jsm_subscriptions WHERE user_id = {$ids['reg2']} AND status IN ('active', 'trial', 'grace')") === 0, 'the 2C2P test order is cancelled and grants nothing');
+
+    // -------------------------------------------------------------------------------------------------
     step('Renewal and notifications (Phase 6)');
     // Nothing here sends e-mail: the queue is only inspected, and the routine run from the form is the grace check.
     $regEmail = (string) $one("SELECT email FROM {$p}users WHERE id = {$ids['reg']}");
@@ -893,6 +946,12 @@ try {
         $db->query("UPDATE {$p}extensions SET params = '" . $db->real_escape_string($bankParams) . "' WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'bank'");
         $db->query("UPDATE {$p}jsm_payment_methods SET state = 0 WHERE plugin = 'bank'");
         $db->query("DELETE FROM {$p}jsm_audit_logs WHERE entity_type = 'payment_method'");
+    }
+
+    if (isset($twoParams)) {
+        $db->query("UPDATE {$p}extensions SET params = '" . $db->real_escape_string($twoParams) . "' WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'twoctwop'");
+        $db->query("UPDATE {$p}jsm_payment_methods SET state = 0 WHERE plugin = 'twoctwop'");
+        $db->query("DELETE FROM {$p}jsm_webhook_events WHERE provider = 'twoctwop' AND received_at >= '{$liveStarted}'");
     }
 
     $db->query("DELETE FROM {$p}jsm_orders WHERE user_id IN ({$idList})");

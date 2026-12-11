@@ -108,8 +108,9 @@ is installed, otherwise in the site language.
 
 ## Payment plugins
 
-The package installs and enables **JSM Payment - Bank Transfer**, **JSM Payment - PromptPay QR** and **JSM
-Payment - Payment Gateway**. Their settings (bank account, PromptPay ID, provider keys) are described in
+The package installs and enables **JSM Payment - Bank Transfer**, **JSM Payment - PromptPay QR**, **JSM
+Payment - Payment Gateway** and (1.7.0) **JSM Payment - 2C2P**. Their settings (bank account, PromptPay ID,
+provider keys, 2C2P merchant ID and secret key) are described in
 [PAYMENT_INTEGRATION.md](PAYMENT_INTEGRATION.md). Publish the methods in **Payment Methods** once
 configured.
 

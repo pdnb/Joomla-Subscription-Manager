@@ -129,9 +129,9 @@ $form = Route::_('index.php?option=com_jsm');
 
             <?php if ($this->canRefund) : ?>
                 <div class="card mb-3">
-                    <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_($this->manual ? 'COM_JSM_REFUND_RECORD' : 'COM_JSM_REFUND_ISSUE'); ?></h2></div>
+                    <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_($this->recordRefund ? 'COM_JSM_REFUND_RECORD' : 'COM_JSM_REFUND_ISSUE'); ?></h2></div>
                     <form action="<?php echo $form; ?>" method="post" class="card-body">
-                        <p class="small"><?php echo Text::sprintf($this->manual ? 'COM_JSM_REFUND_RECORD_HELP' : 'COM_JSM_REFUND_ISSUE_HELP', $m($this->remaining)); ?></p>
+                        <p class="small"><?php echo Text::sprintf($this->recordRefund ? ($this->manual ? 'COM_JSM_REFUND_RECORD_HELP' : 'COM_JSM_REFUND_RECORD_PROVIDER_HELP') : 'COM_JSM_REFUND_ISSUE_HELP', $m($this->remaining)); ?></p>
                         <div class="row g-2">
                             <div class="col-md-4">
                                 <label for="refund_amount" class="form-label"><?php echo Text::_('COM_JSM_HEADING_AMOUNT'); ?></label>
@@ -141,15 +141,15 @@ $form = Route::_('index.php?option=com_jsm');
                                 <label for="refund_reason" class="form-label"><?php echo Text::_('COM_JSM_HEADING_REASON'); ?></label>
                                 <input type="text" name="reason" id="refund_reason" class="form-control" required maxlength="500">
                             </div>
-                            <?php if ($this->manual) : ?>
+                            <?php if ($this->recordRefund) : ?>
                                 <div class="col-12">
                                     <label for="external_reference" class="form-label"><?php echo Text::_('COM_JSM_REFUND_EXTERNAL_REFERENCE'); ?></label>
-                                    <input type="text" name="external_reference" id="external_reference" class="form-control" maxlength="191">
+                                    <input type="text" name="external_reference" id="external_reference" class="form-control" maxlength="191"<?php echo $this->manual ? '' : ' required'; ?>>
                                 </div>
                             <?php endif; ?>
                         </div>
                         <p class="small text-muted mt-2 mb-2"><?php echo Text::_('COM_JSM_REFUND_SUBSCRIPTION_NOTE'); ?></p>
-                        <button type="submit" name="task" value="payment.refund" class="btn btn-warning"><?php echo Text::_($this->manual ? 'COM_JSM_REFUND_RECORD' : 'COM_JSM_REFUND_ISSUE'); ?></button>
+                        <button type="submit" name="task" value="payment.refund" class="btn btn-warning"><?php echo Text::_($this->recordRefund ? 'COM_JSM_REFUND_RECORD' : 'COM_JSM_REFUND_ISSUE'); ?></button>
                         <input type="hidden" name="id" value="<?php echo (int) $p->id; ?>">
                         <?php echo HTMLHelper::_('form.token'); ?>
                     </form>

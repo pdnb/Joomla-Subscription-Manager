@@ -14,6 +14,8 @@ final class GatewayCapabilities
     /**
      * @param bool              $manualVerification a payment officer confirms payments (no provider confirmation)
      * @param list<string>|null $currencies         ISO codes accepted; null means any
+     * @param bool              $postReturn         the provider sends the payer back with a cross-site form POST, which
+     *                                              carries no session cookie: return through the public bounce task
      */
     public function __construct(
         public readonly bool $manualVerification,
@@ -21,7 +23,8 @@ final class GatewayCapabilities
         public readonly bool $recurring,
         public readonly bool $webhooks,
         public readonly bool $slipUpload,
-        public readonly ?array $currencies = null
+        public readonly ?array $currencies = null,
+        public readonly bool $postReturn = false
     ) {
     }
 

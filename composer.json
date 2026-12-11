@@ -21,7 +21,8 @@
             "Jsm\\Plugin\\Task\\Jsm\\": "src/plg_task_jsm/src/",
             "Jsm\\Plugin\\JsmPayment\\Bank\\": "src/plg_jsmpayment_bank/src/",
             "Jsm\\Plugin\\JsmPayment\\PromptPay\\": "src/plg_jsmpayment_promptpay/src/",
-            "Jsm\\Plugin\\JsmPayment\\Gateway\\": "src/plg_jsmpayment_gateway/src/"
+            "Jsm\\Plugin\\JsmPayment\\Gateway\\": "src/plg_jsmpayment_gateway/src/",
+            "Jsm\\Plugin\\JsmPayment\\TwoCTwoP\\": "src/plg_jsmpayment_twoctwop/src/"
         }
     },
     "config": {

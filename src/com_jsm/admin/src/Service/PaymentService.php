@@ -272,7 +272,11 @@ final class PaymentService
             'id'                 => $paymentId,
             'provider_reference' => $instruction->providerReference,
             'expires_at'         => $expires->format(DateRange::DB_FORMAT),
-            'instructions'       => json_encode(['type' => $instruction->type, 'display' => $instruction->display], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'instructions'       => json_encode(
+                ['type' => $instruction->type, 'display' => $instruction->display]
+                    + ($instruction->type === PaymentInstruction::REDIRECT ? ['redirect_url' => $instruction->redirectUrl] : []),
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+            ),
             'modified'           => $this->now(),
         ];
         $this->db->updateObject('#__jsm_payments', $update, 'id', true);
@@ -762,8 +766,19 @@ final class PaymentService
             $returnUrl,
             $cancelUrl,
             $email,
-            $this->wantsSavedMethod($order)
+            $this->wantsSavedMethod($order),
+            empty($payment->expires_at) ? null : new \DateTimeImmutable((string) $payment->expires_at, new \DateTimeZone('UTC')),
+            $this->storedRedirectUrl($payment)
         );
+    }
+
+    /** The provider checkout URL kept in a hosted payment's instructions, or null. */
+    private function storedRedirectUrl(object $payment): ?string
+    {
+        $data = json_decode((string) ($payment->instructions ?? ''), true);
+        $url  = \is_array($data) && \is_string($data['redirect_url'] ?? null) ? $data['redirect_url'] : null;
+
+        return $url !== null && str_starts_with($url, 'https://') ? $url : null;
     }
 
     /**

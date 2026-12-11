@@ -63,6 +63,9 @@ class HtmlView extends BaseHtmlView
 
     protected bool $canRefund = false;
 
+    /** The refund was made outside JSM (manual method, or a provider without a refund API) and is only recorded. */
+    protected bool $recordRefund = true;
+
     protected string $remaining = '0.00';
 
     public function display($tpl = null): void
@@ -122,8 +125,9 @@ class HtmlView extends BaseHtmlView
         if ($status->isRevenueRecognised()) {
             $remaining       = $services->refunds()->remaining($this->payment);
             $this->remaining = $remaining->toDecimal();
-            $this->canRefund = $remaining->compare(Money::zero((string) $this->payment->currency)) > 0
-                && ($this->manual || ($gateway?->capabilities()->refunds ?? false))
+            $this->recordRefund = !($gateway?->capabilities()->refunds ?? false);
+            $this->canRefund    = $remaining->compare(Money::zero((string) $this->payment->currency)) > 0
+                && ($this->manual || $gateway !== null)
                 && $user->authorise('jsm.payment.refund', 'com_jsm');
         }
 

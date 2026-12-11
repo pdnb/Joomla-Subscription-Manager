@@ -27,6 +27,7 @@ return new class () implements InstallerScriptInterface {
         ['jsmpayment', 'bank'],
         ['jsmpayment', 'promptpay'],
         ['jsmpayment', 'gateway'],
+        ['jsmpayment', 'twoctwop'],
     ];
 
     /** @var array<string, bool> "folder/element" => registered before this install/update run */

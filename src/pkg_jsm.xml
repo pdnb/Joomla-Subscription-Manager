@@ -6,7 +6,7 @@
 	<creationDate>2026-12</creationDate>
 	<copyright>(C) 2026 JSM Project</copyright>
 	<license>GNU General Public License version 2 or later</license>
-	<version>1.6.0</version>
+	<version>1.7.0</version>
 	<description>Joomla Subscription Manager (JSM) package for Joomla 6.</description>
 	<scriptfile>pkg_script.php</scriptfile>
 	<blockChildUninstall>true</blockChildUninstall>
@@ -18,5 +18,6 @@
 		<file type="plugin" id="bank" group="jsmpayment">plg_jsmpayment_bank.zip</file>
 		<file type="plugin" id="promptpay" group="jsmpayment">plg_jsmpayment_promptpay.zip</file>
 		<file type="plugin" id="gateway" group="jsmpayment">plg_jsmpayment_gateway.zip</file>
+		<file type="plugin" id="twoctwop" group="jsmpayment">plg_jsmpayment_twoctwop.zip</file>
 	</files>
 </extension>

@@ -22,6 +22,7 @@ $extensions = [
     'plg_jsmpayment_bank'      => 'plg_jsmpayment_bank.zip',
     'plg_jsmpayment_promptpay' => 'plg_jsmpayment_promptpay.zip',
     'plg_jsmpayment_gateway'   => 'plg_jsmpayment_gateway.zip',
+    'plg_jsmpayment_twoctwop'  => 'plg_jsmpayment_twoctwop.zip',
 ];
 
 function zipDir(string $dir, string $zipPath): void

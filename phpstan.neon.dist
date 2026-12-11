@@ -12,6 +12,7 @@ parameters:
         - src/plg_jsmpayment_bank/src
         - src/plg_jsmpayment_promptpay/src
         - src/plg_jsmpayment_gateway/src
+        - src/plg_jsmpayment_twoctwop/src
         - tests
     scanDirectories:
         - %env.JOOMLA6_PATH%/libraries/src

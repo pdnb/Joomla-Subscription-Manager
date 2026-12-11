@@ -1,5 +1,48 @@
 # Changelog
 
+## [1.7.0] - 2026-12-11 (2C2P payment gateway)
+
+### Added
+- **`plg_jsmpayment_twoctwop`**, a 2C2P payment plugin for the PGW Redirect API (4.3 or 4.5, sandbox or
+  production). It sits beside the Stripe gateway, so both can be offered.
+  - Payers use 2C2P's hosted page; the channels enabled on the account (card, QR, mobile banking, installments)
+    can be narrowed with *Payment channels*.
+  - Every request, answer and backend notification is an HS256 JWT signed with the merchant secret. JSM
+    verifies it with its own small `Jwt` class, accepting only `HS256` and comparing in constant time.
+  - A payment is marked paid only after the Payment Inquiry API confirms `respCode` `0000` and the merchant,
+    invoice number, amount and currency all match. Notifications and the return page only trigger that check.
+  - Declines keep the payment open until 2C2P's 20-minute window plus 15 minutes of grace have passed, since
+    the payer can still retry on 2C2P's page; *Continue payment* returns there.
+  - One-time payments only. Refunds are made in the 2C2P merchant portal and recorded in JSM with their
+    reference.
+- **Public return bounce** `task=return.receive`. Providers that send the payer back with a cross-site POST,
+  which carries no session cookie, return here. It reads only the payment number from the query string, writes
+  nothing, and redirects to *Payment result*.
+- `GatewayCapabilities::$postReturn`, plus `PaymentContext::$expiresAt` and `$redirectUrl`. A hosted payment's
+  checkout URL is now stored in its `instructions` JSON.
+- Tests:
+  - `TwoCTwoPGatewayTest` (26): JWT forgeries, requests, every respCode outcome, exact amounts, notifications;
+  - `TwoCTwoPFlowTest` (5): paid exactly once, forged notification, wrong amount, decline and grace,
+    recorded refund;
+  - `LanguageTest::testPluginLanguagesMatchAndCoverTheirCode`, which checks English/Thai parity and used keys
+    for every plugin;
+  - a live test step for the return bounce, 2C2P notifications and publishing.
+
+### Changed
+- Version 1.7.0 for the package, component and all seven plugins. `sql/updates/mysql/1.7.0.sql` seeds the
+  unpublished 2C2P payment method.
+- A hosted gateway without a refund API (2C2P) now offers *Record refund*, which requires the provider's refund
+  reference. Previously such payments could not be refunded in JSM.
+- `LanguageTest` now also checks the plugins. The install test checks the 2C2P plugin, its method, its files
+  and the rejection of an unconfigured notification.
+
+### Verified
+- PHPUnit 321 tests, 1949 assertions on PHP 8.5.13 and 8.3; PHPStan level 6 clean against Joomla 6.2.2.
+- Real 1.6.0 → 1.7.0 upgrade on Joomla 6.0.3: install test 158/158 on PHP 8.3 and 8.5; live test 213/213.
+- Clean install on Joomla 6.2.2: install test 156/156; live test 213/213.
+- No real 2C2P payment was made. The adapter follows developer.2c2p.com, and the first production payment
+  should be a small one.
+
 ## [1.6.0] - 2026-12-11 (Phase 7: reports, exports and release)
 
 ### Added
