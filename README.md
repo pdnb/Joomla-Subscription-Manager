@@ -4,7 +4,7 @@ A Joomla 6 extension package for memberships, subscription plans, billing, payme
 control. It is built on Joomla's own users, ACL, MVC, database, events, mail and Web Asset Manager, and it does
 not modify Joomla core.
 
-**Status: all 7 phases complete — version 1.7.0** (2C2P payments). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+**Status: all 7 phases complete — version 1.8.0** (plan user groups). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
 phase plan.
 
 | Phase | Status |
@@ -17,7 +17,14 @@ phase plan.
 | 6 Renewal and notifications | ✅ done |
 | 7 Reports, testing and release | ✅ done |
 
-## What 1.7.0 adds
+## What 1.8.0 adds
+
+* **Joomla user groups per plan.** Choose groups on the plan's *User Groups* tab; members with an active
+  subscription are added to them and removed when it ends (grace counts as active, like access control). Only
+  groups chosen on some plan are ever removed, groups that can administer the site cannot be mapped, and the
+  *Sync user groups* routine (`jsm.users.groups`) is a safety net. See [ADMIN_GUIDE](ADMIN_GUIDE.md).
+
+## What 1.7.0 added
 
 * **2C2P payments** (`plg_jsmpayment_twoctwop`): the payer pays on 2C2P's hosted page by card, QR, mobile
   banking or installments. JSM confirms the payment through 2C2P's signed backend notification and the

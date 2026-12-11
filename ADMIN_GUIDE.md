@@ -28,6 +28,7 @@ subscribers currently entitled (active or in grace) and its access level.
 | Grace Days | 0–365, or empty to use the global grace period |
 | Allow Auto-Renewal | Recurring plans only |
 | Features | Up to 50 rows (title required, description optional). Empty rows are ignored |
+| User Groups | Joomla groups members are put in while subscribed (1.8.0). Removed again when the subscription ends, never any group not chosen on a plan. Groups that can administer the site are refused. Saving a changed set re-syncs existing members at once |
 | Status, Category, Access, Language, Ordering | Standard Joomla meaning. Access and Language decide who sees the plan on the site |
 
 Fields that don't apply to the chosen type are hidden, and JSM clears them on save, so a monthly plan can't
@@ -248,7 +249,7 @@ wording is edited.
 
 ## Automation
 
-**Subscription Manager → Automation** shows the eight routines, the Joomla scheduled task each is attached to
+**Subscription Manager → Automation** shows the nine routines, the Joomla scheduled task each is attached to
 (with its next run), and the last result. **Run now** (needs *Manage Subscriptions*) runs a routine
 immediately; the result appears in *Recent runs*. If a routine says *Not scheduled*, create its task in
 **System → Scheduled Tasks** (see [CONFIGURATION.md](CONFIGURATION.md#scheduled-tasks)). The page also lists

@@ -45,6 +45,7 @@ final class Jsm extends CMSPlugin implements SubscriberInterface
         'jsm.payments.cleanup'     => ['langConstPrefix' => 'PLG_TASK_JSM_CLEANUP', 'method' => 'runRoutine', 'form' => 'jsmBatch'],
         'jsm.notifications.send'   => ['langConstPrefix' => 'PLG_TASK_JSM_SEND', 'method' => 'runRoutine', 'form' => 'jsmBatch'],
         'jsm.notifications.retry'  => ['langConstPrefix' => 'PLG_TASK_JSM_RETRY', 'method' => 'runRoutine', 'form' => 'jsmBatch'],
+        'jsm.users.groups'         => ['langConstPrefix' => 'PLG_TASK_JSM_GROUPS', 'method' => 'runRoutine', 'form' => 'jsmBatch'],
     ];
 
     /** @var bool */

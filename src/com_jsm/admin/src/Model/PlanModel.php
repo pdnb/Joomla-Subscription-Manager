@@ -69,7 +69,8 @@ class PlanModel extends AdminModel
                 static fn (object $f): array => ['title' => $f->title, 'description' => $f->description],
                 $service->getFeatures((int) $item->id)
             );
-            $item->usage = $service->usage((int) $item->id);
+            $item->usage      = $service->usage((int) $item->id);
+            $item->usergroups = Services::get()->userGroups()->planGroups((int) $item->id);
         }
 
         return $item;
@@ -86,8 +87,23 @@ class PlanModel extends AdminModel
             $data['state'] = 0;
         }
 
+        $groups = array_values(array_unique(array_filter(
+            array_map('intval', (array) ($data['usergroups'] ?? [])),
+            static fn (int $g): bool => $g !== 0
+        )));
+        sort($groups);
+
         try {
             $id = $this->service()->save($data, (int) $this->getCurrentUser()->id);
+
+            // Same request, once the plan row exists (a new plan has no id before). A rejected group leaves the
+            // plan saved and its previous group mapping unchanged; reconcile only when the mapping changed.
+            $sync = Services::get()->userGroups();
+
+            if ($sync->planGroups($id) !== $groups) {
+                $sync->setPlanGroups($id, $groups);
+                $sync->reconcileAll();
+            }
         } catch (ValidationException $e) {
             $this->setError(implode(' ', array_map(static fn (string $k): string => Text::_($k), $e->errors)));
 

@@ -12,6 +12,7 @@ namespace Jsm\Component\Jsm\Administrator\Service;
 use Jsm\Component\Jsm\Administrator\Domain\Clock;
 use Jsm\Component\Jsm\Administrator\Domain\DateRange;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 
 /**
  * Append-only lifecycle log (#__jsm_subscription_history). UNIQUE(payment_id, action) makes a payment able to
@@ -37,8 +38,18 @@ final class SubscriptionHistory
     public const FAIL             = 'fail';
     public const RENEWAL_FAILED   = 'renewal_failed';
 
-    public function __construct(private readonly DatabaseInterface $db, private readonly Clock $clock)
-    {
+    /** Actions that can change plan entitlement even when the status stays the same. */
+    private const ENTITLEMENT_ACTIONS = [self::ACTIVATE, self::RENEW, self::UPGRADE, self::DOWNGRADE];
+
+    /**
+     * @param UserGroupSync|null $groups when set, Joomla user groups are re-synced after every entitlement change,
+     *                                   inside the transaction of the operation that recorded it
+     */
+    public function __construct(
+        private readonly DatabaseInterface $db,
+        private readonly Clock $clock,
+        private readonly ?UserGroupSync $groups = null
+    ) {
     }
 
     /**
@@ -72,5 +83,20 @@ final class SubscriptionHistory
         ];
 
         $this->db->insertObject('#__jsm_subscription_history', $row);
+
+        // Every status transition is recorded here, after the subscription row was updated: one choke point.
+        if ($this->groups !== null && ($fromStatus !== $toStatus || \in_array($action, self::ENTITLEMENT_ACTIONS, true))) {
+            $userId = (int) $this->db->setQuery(
+                $this->db->createQuery()
+                    ->select($this->db->quoteName('user_id'))
+                    ->from($this->db->quoteName('#__jsm_subscriptions'))
+                    ->where($this->db->quoteName('id') . ' = :sid')
+                    ->bind(':sid', $subscriptionId, ParameterType::INTEGER)
+            )->loadResult();
+
+            if ($userId > 0) {
+                $this->groups->syncUser($userId, $actorType, $actorId);
+            }
+        }
     }
 }

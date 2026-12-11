@@ -27,7 +27,8 @@ final class MemberService
     public function __construct(
         private readonly DatabaseInterface $db,
         private readonly Clock $clock,
-        private readonly AuditLogService $audit
+        private readonly AuditLogService $audit,
+        private readonly ?UserGroupSync $groups = null
     ) {
     }
 
@@ -338,6 +339,9 @@ final class MemberService
                 ['status' => $current->value],
                 array_filter(['status' => $target->value, 'reason' => $reason], static fn ($v) => $v !== null)
             );
+
+            // A suspended or deleted member is not entitled, a reactivated one is again: groups follow, atomically.
+            $this->groups?->syncUser((int) $member->user_id, $actorType, $actorId);
 
             $this->db->transactionCommit();
         } catch (\Throwable $e) {

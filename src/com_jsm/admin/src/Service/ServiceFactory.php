@@ -33,10 +33,12 @@ final class ServiceFactory
     private ?PaymentService $payments = null;
     private ?RefundService $refunds = null;
     private ?SubscriptionAccessService $access = null;
+    private ?UserGroupSync $userGroups = null;
 
     /**
      * @param Settings|\Closure(): Settings|null               $settingsSource component options, or a loader called on first use
      * @param GatewayRegistry|\Closure(): GatewayRegistry|null $gatewaySource  enabled jsmpayment gateways, loaded on first use
+     * @param (\Closure(int): bool)|null $privilegedGroupCheck           replaces Joomla's admin-permission check of user groups (tests)
      */
     public function __construct(
         private readonly DatabaseInterface $db,
@@ -44,7 +46,8 @@ final class ServiceFactory
         private readonly Settings|\Closure|null $settingsSource = null,
         private readonly GatewayRegistry|\Closure|null $gatewaySource = null,
         private readonly ?string $webRoot = null,
-        private readonly MailSender|\Closure|null $mailSource = null
+        private readonly MailSender|\Closure|null $mailSource = null,
+        private readonly ?\Closure $privilegedGroupCheck = null
     ) {
     }
 
@@ -77,7 +80,8 @@ final class ServiceFactory
             $this->renewals(),
             $this->payments(),
             $this->orders(),
-            $this->notifications()
+            $this->notifications(),
+            $this->userGroups()
         );
     }
 
@@ -128,7 +132,7 @@ final class ServiceFactory
 
     public function members(): MemberService
     {
-        return new MemberService($this->db, $this->clock, $this->auditLog());
+        return new MemberService($this->db, $this->clock, $this->auditLog(), $this->userGroups());
     }
 
     public function coupons(): CouponService
@@ -237,6 +241,12 @@ final class ServiceFactory
         return $this->access ??= new SubscriptionAccessService($this->db, $this->clock, $this->settings()->graceDays);
     }
 
+    /** Plan to Joomla user group mapping and sync; shares this request's entitlement cache and transaction. */
+    public function userGroups(): UserGroupSync
+    {
+        return $this->userGroups ??= new UserGroupSync($this->db, $this->clock, $this->auditLog(), $this->access(), $this->transactions(), $this->privilegedGroupCheck);
+    }
+
     public function accessRules(): AccessRuleService
     {
         return new AccessRuleService($this->db, $this->clock, $this->auditLog(), $this->transactions());
@@ -272,6 +282,6 @@ final class ServiceFactory
 
     private function history(): SubscriptionHistory
     {
-        return $this->history ??= new SubscriptionHistory($this->db, $this->clock);
+        return $this->history ??= new SubscriptionHistory($this->db, $this->clock, $this->userGroups());
     }
 }
