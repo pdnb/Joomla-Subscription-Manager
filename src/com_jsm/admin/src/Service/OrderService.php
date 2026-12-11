@@ -108,6 +108,8 @@ final class OrderService
             'duration_days'  => $terms->durationDays,
             'trial_days'     => $appliedTrialDays,
             'is_lifetime'    => $terms->lifetime ? 1 : 0,
+            'fixed_end_month' => $terms->hasFixedEnd() ? $terms->fixedEndMonth : null,
+            'fixed_end_day'   => $terms->hasFixedEnd() ? $terms->fixedEndDay : null,
             'unit_price'     => $subtotal->toDecimal(),
             'quantity'       => 1,
             'discount'       => $discount->toDecimal(),

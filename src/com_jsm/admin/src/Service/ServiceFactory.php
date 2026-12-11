@@ -163,8 +163,18 @@ final class ServiceFactory
             $this->transactions(),
             $this->orders(),
             $this->history(),
-            $this->notifications()
+            $this->notifications(),
+            $this->siteZone()
         );
+    }
+
+    private function siteZone(): \DateTimeZone
+    {
+        try {
+            return new \DateTimeZone($this->settings()->siteTimezone);
+        } catch (\Exception) {
+            return new \DateTimeZone('UTC');
+        }
     }
 
     public function fulfilment(): OrderFulfilmentService
@@ -192,7 +202,8 @@ final class ServiceFactory
             $this->orders(),
             $this->subscriptions(),
             $this->fulfilment(),
-            $this->settings()->graceDays
+            $this->settings()->graceDays,
+            $this->siteZone()
         );
     }
 

@@ -81,7 +81,7 @@ final class PlanCatalogService
             ->select($this->db->quoteName([
                 'p.id', 'p.catid', 'p.title', 'p.alias', 'p.description', 'p.plan_type', 'p.price', 'p.currency',
                 'p.interval_unit', 'p.interval_count', 'p.duration_days', 'p.trial_days', 'p.is_lifetime',
-                'p.allow_auto_renew', 'p.ordering',
+                'p.allow_auto_renew', 'p.ordering', 'p.fixed_end_month', 'p.fixed_end_day',
             ]))
             ->from($this->db->quoteName('#__jsm_plans', 'p'))
             ->where($this->db->quoteName('p.state') . ' = :published')

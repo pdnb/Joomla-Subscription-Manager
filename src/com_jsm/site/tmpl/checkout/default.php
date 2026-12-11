@@ -29,6 +29,8 @@ $canAutoRenew = (int) $plan->allow_auto_renew === 1 && $q['terms']->isRecurring(
         <div class="card-body">
             <h2 class="h4"><?php echo $this->escape($plan->title); ?></h2>
             <p class="text-muted mb-2"><?php echo $this->escape(Text::sprintf($termsKey, ...$termsArgs)); ?></p>
+            <?php if (($fe = JsmHtml::fixedEnd($plan)) !== '') : ?><p class="small text-muted mb-2"><?php echo $fe; ?></p><?php endif; ?>
+            <?php if ($q['ends_on'] !== null) : ?><p class="fw-semibold mb-2"><?php echo Text::sprintf('COM_JSM_CHECKOUT_ENDS_ON', HTMLHelper::date($q['ends_on']->format('Y-m-d H:i:s'), Text::_('DATE_FORMAT_LC3'))); ?></p><?php endif; ?>
             <table class="table mb-0">
                 <caption class="visually-hidden"><?php echo Text::_('COM_JSM_ORDER_SUMMARY'); ?></caption>
                 <tbody>

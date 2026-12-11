@@ -78,6 +78,7 @@ $canChange = $user->authorise('core.edit.state', 'com_jsm');
                         <td class="d-none d-md-table-cell">
                             <span class="badge bg-secondary"><?php echo Text::_('COM_JSM_PLAN_TYPE_' . strtoupper($item->plan_type)); ?></span>
                             <div class="small"><?php echo $this->escape(Text::sprintf($termsKey, ...$termsArgs)); ?></div>
+                            <?php if (($fe = JsmHtml::fixedEnd($item)) !== '') : ?><div class="small text-muted"><?php echo $fe; ?></div><?php endif; ?>
                         </td>
                         <td class="text-end"><?php echo JsmHtml::money((string) $item->price, (string) $item->currency); ?></td>
                         <td class="text-center d-none d-md-table-cell"><?php echo (int) $item->subscriber_count; ?></td>

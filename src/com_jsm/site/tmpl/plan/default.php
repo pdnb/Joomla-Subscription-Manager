@@ -27,6 +27,7 @@ $plan = $this->plan;
             <strong><?php echo JsmHtml::money((string) $plan->price, (string) $plan->currency); ?></strong>
         <?php endif; ?>
         <span class="text-muted"><?php echo $this->escape(Text::sprintf($termsKey, ...$termsArgs)); ?></span>
+        <?php if (($fe = JsmHtml::fixedEnd($plan)) !== '') : ?><span class="d-block small text-muted"><?php echo $fe; ?></span><?php endif; ?>
     </p>
 
     <ul class="list-inline">

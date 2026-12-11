@@ -29,6 +29,22 @@
 		<field name="duration_days" type="number" label="COM_JSM_FIELD_DURATION_DAYS" description="COM_JSM_FIELD_DURATION_DAYS_DESC" min="1" max="36500" showon="plan_type:one_time,free" />
 		<field name="trial_days" type="number" label="COM_JSM_FIELD_TRIAL_DAYS" min="0" max="365" default="0" showon="plan_type:monthly,quarterly,semi_annual,annual,custom" />
 		<field name="grace_days" type="number" label="COM_JSM_FIELD_GRACE_DAYS" description="COM_JSM_FIELD_GRACE_DAYS_DESC" min="0" max="365" />
+		<field name="fixed_end_month" type="list" label="COM_JSM_FIELD_FIXED_END_MONTH" description="COM_JSM_FIELD_FIXED_END_MONTH_DESC" default="" showon="plan_type:annual,custom">
+			<option value="">COM_JSM_FIXED_END_OFF</option>
+			<option value="1">JANUARY</option>
+			<option value="2">FEBRUARY</option>
+			<option value="3">MARCH</option>
+			<option value="4">APRIL</option>
+			<option value="5">MAY</option>
+			<option value="6">JUNE</option>
+			<option value="7">JULY</option>
+			<option value="8">AUGUST</option>
+			<option value="9">SEPTEMBER</option>
+			<option value="10">OCTOBER</option>
+			<option value="11">NOVEMBER</option>
+			<option value="12">DECEMBER</option>
+		</field>
+		<field name="fixed_end_day" type="number" label="COM_JSM_FIELD_FIXED_END_DAY" min="1" max="31" default="31" showon="plan_type:annual,custom[AND]fixed_end_month!:" />
 		<field name="allow_auto_renew" type="radio" label="COM_JSM_FIELD_ALLOW_AUTO_RENEW" layout="joomla.form.field.radio.switcher" default="1" showon="plan_type:monthly,quarterly,semi_annual,annual,custom">
 			<option value="0">JNO</option>
 			<option value="1">JYES</option>

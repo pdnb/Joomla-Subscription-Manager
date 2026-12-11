@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Jsm\Tests\Integration;
 
+use Jsm\Component\Jsm\Administrator\Domain\FrozenClock;
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
 use Jsm\Component\Jsm\Administrator\Domain\StateConflictException;
 use Jsm\Component\Jsm\Administrator\Domain\ValidationException;
 use Jsm\Component\Jsm\Administrator\Service\CheckoutService;
+use Jsm\Component\Jsm\Administrator\Service\ServiceFactory;
+use Jsm\Component\Jsm\Administrator\Service\Settings;
 
 final class SubscriptionLifecycleTest extends BillingTestCase
 {
@@ -320,5 +323,71 @@ final class SubscriptionLifecycleTest extends BillingTestCase
         self::assertSame((int) $before->version, (int) $after->version, 'nothing changed');
         self::assertSame($before->auto_renew_status, $after->auto_renew_status);
         self::assertSame([], $this->services->orders()->openForSubscription($subId));
+    }
+
+    /** Rebuilds the services with a Bangkok site zone and the clock at $now. */
+    private function bangkokAt(string $now): void
+    {
+        $this->clock    = new FrozenClock($now);
+        $this->services = new ServiceFactory(self::$db, $this->clock, new Settings('THB', 3, 72, 'JSM', 7, 3, siteTimezone: 'Asia/Bangkok'));
+    }
+
+    /** @param array<string, scalar|null> $overrides */
+    private static function fixedPlan(array $overrides = []): int
+    {
+        return self::plan($overrides + ['plan_type' => 'annual', 'interval_unit' => 'year', 'interval_count' => 1, 'price' => '1200.00', 'fixed_end_month' => 12, 'fixed_end_day' => 31]);
+    }
+
+    public function testFixedEndPlanEndsOnTheNextDateAndRenewsByWholeYears(): void
+    {
+        $this->bangkokAt('2026-11-15 03:00:00');
+        $planId  = self::fixedPlan();
+        $uid     = self::user();
+        $orderId = $this->services->checkout()->placeOrder(self::buyer($uid), $planId, '', false);
+
+        $item = self::$db->setQuery('SELECT fixed_end_month, fixed_end_day FROM jt_jsm_order_items WHERE order_id = ' . $orderId)->loadObject();
+        self::assertSame(['12', '31'], [(string) $item->fixed_end_month, (string) $item->fixed_end_day], 'order item snapshot');
+
+        $this->pay($orderId);
+        $subId = (int) $this->order($orderId)->subscription_id;
+        self::assertSame('2026-12-31 16:59:59', $this->sub($subId)->end_date);
+
+        $this->pay($this->services->checkout()->renew(self::buyer($uid), $subId));
+        self::assertSame('2027-12-31 16:59:59', $this->sub($subId)->end_date, 'renewal while active adds one year');
+
+        // Let it lapse, then renew late: the J3 rule applies again from the payment date.
+        $this->bangkokAt('2028-03-01 03:00:00');
+        $this->services->subscriptions()->processLifecycle(3);
+        $this->services->subscriptions()->processLifecycle(3);
+        self::assertSame('expired', $this->sub($subId)->status);
+
+        $this->pay($this->services->checkout()->renew(self::buyer($uid), $subId));
+        self::assertSame('2028-12-31 16:59:59', $this->sub($subId)->end_date);
+    }
+
+    public function testEditingThePlanAfterOrderingKeepsTheOrderedFixedEnd(): void
+    {
+        $this->bangkokAt('2026-11-15 03:00:00');
+        $planId  = self::fixedPlan();
+        $orderId = $this->services->checkout()->placeOrder(self::buyer(self::user()), $planId, '', false);
+
+        self::$db->setQuery('UPDATE jt_jsm_plans SET fixed_end_month = NULL, fixed_end_day = NULL WHERE id = ' . $planId)->execute();
+        $this->pay($orderId);
+
+        self::assertSame('2026-12-31 16:59:59', $this->sub((int) $this->order($orderId)->subscription_id)->end_date);
+    }
+
+    public function testQuoteShowsTheEndDateOnlyForFixedEndPlans(): void
+    {
+        $this->bangkokAt('2026-11-15 03:00:00');
+        $buyer = self::buyer(self::user());
+
+        $fixed = $this->services->checkout()->quote($buyer, self::fixedPlan());
+        self::assertSame('2026-12-31 16:59:59', $fixed['ends_on']?->format('Y-m-d H:i:s'));
+
+        self::assertNull($this->services->checkout()->quote($buyer, self::plan())['ends_on']);
+
+        $trial = $this->services->checkout()->quote($buyer, self::fixedPlan(['trial_days' => 14]));
+        self::assertSame('2026-11-29 03:00:00', $trial['ends_on']?->format('Y-m-d H:i:s'));
     }
 }
