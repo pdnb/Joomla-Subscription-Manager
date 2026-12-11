@@ -26,7 +26,9 @@ final class PlanTerms
         public readonly ?int $durationDays,
         public readonly int $trialDays,
         public readonly bool $lifetime,
-        public readonly Money $price
+        public readonly Money $price,
+        public readonly ?int $fixedEndDay = null,
+        public readonly ?int $fixedEndMonth = null
     ) {
         if ($intervalUnit !== null && !\in_array($intervalUnit, self::UNITS, true)) {
             throw new \InvalidArgumentException('Unknown interval unit: ' . $intervalUnit);
@@ -34,6 +36,14 @@ final class PlanTerms
 
         if ($intervalCount < 1) {
             throw new \InvalidArgumentException('Interval count must be positive');
+        }
+
+        if (($fixedEndDay === null) !== ($fixedEndMonth === null)) {
+            throw new \InvalidArgumentException('Fixed end needs both day and month');
+        }
+
+        if ($fixedEndMonth !== null && ($fixedEndMonth < 1 || $fixedEndMonth > 12 || $fixedEndDay < 1 || $fixedEndDay > 31)) {
+            throw new \InvalidArgumentException('Fixed end day/month out of range');
         }
     }
 
@@ -63,8 +73,24 @@ final class PlanTerms
             $row->duration_days === null ? null : (int) $row->duration_days,
             (int) $row->trial_days,
             (bool) (int) $row->is_lifetime,
-            Money::of($price, (string) $row->currency)
+            Money::of($price, (string) $row->currency),
+            self::optionalSmallInt($row->fixed_end_day ?? null),
+            self::optionalSmallInt($row->fixed_end_month ?? null)
         );
+    }
+
+    private static function optionalSmallInt(mixed $value): ?int
+    {
+        return $value === null || $value === '' ? null : (int) $value;
+    }
+
+    /** Fixed expiry date applies: both day and month set on a recurring year-based plan. */
+    public function hasFixedEnd(): bool
+    {
+        return $this->fixedEndDay !== null
+            && $this->fixedEndMonth !== null
+            && $this->isRecurring()
+            && PlanDefinition::isYearBased($this->type, $this->intervalUnit);
     }
 
     public function isRecurring(): bool
@@ -76,11 +102,17 @@ final class PlanTerms
      * End of an access period that starts at $from. Null = no end (lifetime, or a free plan without duration).
      * Month and year steps keep the billing day ($anchorDay, default the start day) and clamp it to the
      * length of the target month: 31 Jan -> 28/29 Feb -> 31 Mar.
+     * Plans with a fixed end date (hasFixedEnd) ignore $anchorDay and end on that day in $zone (default UTC),
+     * see fixedEnd().
      */
-    public function periodEnd(\DateTimeImmutable $from, ?int $anchorDay = null): ?\DateTimeImmutable
+    public function periodEnd(\DateTimeImmutable $from, ?int $anchorDay = null, ?\DateTimeZone $zone = null): ?\DateTimeImmutable
     {
         if ($this->lifetime) {
             return null;
+        }
+
+        if ($this->hasFixedEnd()) {
+            return $this->fixedEnd($from, $zone ?? new \DateTimeZone('UTC'));
         }
 
         if ($this->isRecurring()) {
@@ -88,6 +120,34 @@ final class PlanTerms
         }
 
         return $this->durationDays === null ? null : $from->modify('+' . $this->durationDays . ' days');
+    }
+
+    /**
+     * End of a term on a fixed calendar date (J3 rule). A fresh term ends at 23:59:59 (in $zone) on the next
+     * configured day/month that has not yet passed, plus (N - 1) years for an N-year plan. Renewing from an end
+     * date that is itself the fixed moment is not "not yet passed", so it rolls to the next year and gives N full
+     * years. The day is clamped per target year from the configured day (29 Feb -> 28 Feb in non-leap years).
+     * Returns UTC.
+     */
+    public function fixedEnd(\DateTimeImmutable $from, \DateTimeZone $zone): \DateTimeImmutable
+    {
+        if ($this->fixedEndDay === null || $this->fixedEndMonth === null) {
+            throw new \LogicException('Plan has no fixed end date');
+        }
+
+        $local = $from->setTimezone($zone);
+        $year  = (int) $local->format('Y');
+        $at    = fn (int $y): \DateTimeImmutable => $local->setDate(
+            $y,
+            $this->fixedEndMonth,
+            min($this->fixedEndDay, (int) (new \DateTimeImmutable(sprintf('%04d-%02d-01', $y, $this->fixedEndMonth)))->format('t'))
+        )->setTime(23, 59, 59);
+
+        if ($at($year) <= $local) {
+            $year++;
+        }
+
+        return $at($year + $this->intervalCount - 1)->setTimezone(new \DateTimeZone('UTC'));
     }
 
     /** A plan that can be extended by another paid (or free) period. */

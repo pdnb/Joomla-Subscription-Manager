@@ -54,7 +54,7 @@ $m = static fn ($money): string => JsmHtml::money($money->toDecimal(), $money->c
                 <?php [$termsKey, $termsArgs] = BillingTerms::describe($plan); ?>
                 <li class="list-group-item d-flex justify-content-between align-items-center">
                     <span><strong><?php echo $this->escape((string) $plan->title); ?></strong>
-                        <span class="small text-muted"><?php echo JsmHtml::money((string) $plan->price, (string) $plan->currency); ?> · <?php echo $this->escape(Text::sprintf($termsKey, ...$termsArgs)); ?></span></span>
+                        <span class="small text-muted"><?php echo JsmHtml::money((string) $plan->price, (string) $plan->currency); ?> · <?php echo $this->escape(Text::sprintf($termsKey, ...$termsArgs)); ?><?php if (($fe = JsmHtml::fixedEnd($plan)) !== '') : ?> · <?php echo $fe; ?><?php endif; ?></span></span>
                     <a class="btn btn-sm btn-outline-primary" href="<?php echo Route::_('index.php?option=com_jsm&view=change&id=' . (int) $s->id . '&plan_id=' . (int) $plan->id); ?>"><?php echo Text::_('COM_JSM_SEE_PRICE'); ?></a>
                 </li>
             <?php endforeach; ?>

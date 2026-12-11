@@ -39,7 +39,8 @@ final class SubscriptionService
         private readonly TransactionRunner $tx,
         private readonly OrderService $orders,
         private readonly SubscriptionHistory $history,
-        private readonly ?NotificationService $notifications = null
+        private readonly ?NotificationService $notifications = null,
+        private readonly \DateTimeZone $siteZone = new \DateTimeZone('UTC')
     ) {
     }
 
@@ -93,7 +94,7 @@ final class SubscriptionService
                 }
 
                 $trialDays = (int) $item->trial_days;
-                $end       = $trialDays > 0 ? $now->modify('+' . $trialDays . ' days') : $terms->periodEnd($now);
+                $end       = $trialDays > 0 ? $now->modify('+' . $trialDays . ' days') : $terms->periodEnd($now, null, $this->siteZone);
 
                 $row += [
                     'status'     => SubscriptionStatus::Active->value,
@@ -117,7 +118,7 @@ final class SubscriptionService
                 $start     = $continues ? $oldEnd : $now;
                 $anchor    = null;
 
-                if ($continues && $type === OrderType::Renewal) {
+                if ($continues && $type === OrderType::Renewal && !$terms->hasFixedEnd()) {
                     // Keep the billing day. An end date clamped to a short month's last day (31 Jan -> 28 Feb)
                     // gets its day back from the term start (-> 31 Mar).
                     $anchor = (int) $oldEnd->format('j');
@@ -127,7 +128,7 @@ final class SubscriptionService
                     }
                 }
 
-                $end = $terms->periodEnd($start, $anchor);
+                $end = $terms->periodEnd($start, $anchor, $this->siteZone);
 
                 $row += [
                     'status'        => SubscriptionStatus::Active->value,
@@ -157,7 +158,7 @@ final class SubscriptionService
                     'status'     => SubscriptionStatus::Active->value,
                     'plan_id'    => $terms->planId,
                     'start_date' => self::db($now),
-                    'end_date'   => self::db($terms->periodEnd($now)),
+                    'end_date'   => self::db($terms->periodEnd($now, null, $this->siteZone)),
                     'trial_end'  => null,
                 ];
                 $ctx   += ['from_plan_id' => (int) $sub->plan_id, 'to_plan_id' => $terms->planId];

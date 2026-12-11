@@ -46,14 +46,15 @@ final class CheckoutService
         private readonly OrderService $orders,
         private readonly SubscriptionService $subscriptions,
         private readonly OrderFulfilmentService $fulfilment,
-        private readonly int $defaultGraceDays = 3
+        private readonly int $defaultGraceDays = 3,
+        private readonly \DateTimeZone $siteZone = new \DateTimeZone('UTC')
     ) {
     }
 
     /**
      * Price preview for the checkout page.
      *
-     * @return array{plan: object, terms: PlanTerms, subtotal: Money, discount: Money, total: Money, trial_days: int}
+     * @return array{plan: object, terms: PlanTerms, subtotal: Money, discount: Money, total: Money, trial_days: int, ends_on: ?\DateTimeImmutable}
      * @throws NotFoundException|ValidationException
      */
     public function quote(Buyer $buyer, int $planId, string $couponCode = ''): array
@@ -73,7 +74,14 @@ final class CheckoutService
 
         $total = $trial > 0 ? Money::zero($terms->price->currency) : $terms->price->subtract($discount);
 
-        return ['plan' => $plan, 'terms' => $terms, 'subtotal' => $terms->price, 'discount' => $trial > 0 ? $terms->price : $discount, 'total' => $total, 'trial_days' => $trial];
+        $endsOn = null;
+
+        if ($terms->hasFixedEnd()) {
+            $now    = $this->clock->now();
+            $endsOn = $trial > 0 ? $now->modify('+' . $trial . ' days') : $terms->periodEnd($now, null, $this->siteZone);
+        }
+
+        return ['plan' => $plan, 'terms' => $terms, 'subtotal' => $terms->price, 'discount' => $trial > 0 ? $terms->price : $discount, 'total' => $total, 'trial_days' => $trial, 'ends_on' => $endsOn];
     }
 
     /**

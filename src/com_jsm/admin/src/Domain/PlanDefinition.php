@@ -18,6 +18,9 @@ namespace Jsm\Component\Jsm\Administrator\Domain;
  *  - monthly / quarterly / semi_annual / annual: price > 0, preset interval
  *  - custom:    price > 0, interval_unit (day|week|month|year) + interval_count (1-999)
  *  - lifetime:  price >= 0, is_lifetime = 1, no interval, no duration
+ *  - fixed_end_month + fixed_end_day (optional): year-based plans only (annual, custom with unit year);
+ *    access ends on that calendar day instead of rolling. No month = off; no day = last day of the month;
+ *    silently stored as NULL for other plan types
  *  - trial_days and allow_auto_renew only apply to recurring plans
  */
 final class PlanDefinition
@@ -115,6 +118,8 @@ final class PlanDefinition
             $errors['grace_days'] = 'COM_JSM_ERROR_PLAN_GRACE_INVALID';
         }
 
+        [$fixedEndMonth, $fixedEndDay] = self::fixedEnd($input, $type, $intervalUnit, $errors);
+
         $state = (int) ($input['state'] ?? 0);
 
         if (!\in_array($state, self::STATES, true)) {
@@ -160,6 +165,8 @@ final class PlanDefinition
             'trial_days'       => $trialDays,
             'is_lifetime'      => $isLifetime,
             'grace_days'       => $graceDays,
+            'fixed_end_month'  => $fixedEndMonth,
+            'fixed_end_day'    => $fixedEndDay,
             'allow_auto_renew' => $autoRenew,
             'state'            => $state,
             'ordering'         => (int) ($input['ordering'] ?? 0),
@@ -167,6 +174,12 @@ final class PlanDefinition
             'language'         => $language,
             'features'         => $features,
         ];
+    }
+
+    /** Year-based plans (annual, or custom with a year unit) are the only ones that can have a fixed expiry date. */
+    public static function isYearBased(PlanType $type, ?string $unit): bool
+    {
+        return $type === PlanType::Annual || ($type === PlanType::Custom && $unit === 'year');
     }
 
     /** URL-safe ASCII slug, same shape as Joomla aliases. */
@@ -216,6 +229,39 @@ final class PlanDefinition
         }
 
         return $features;
+    }
+
+    /**
+     * Fixed expiry date: only for year-based plans; silently dropped otherwise. No month = feature off; no day =
+     * last day of the month.
+     *
+     * @param array<string, mixed>  $input
+     * @param array<string, string> $errors
+     * @return array{0: ?int, 1: ?int} [month, day]
+     */
+    private static function fixedEnd(array $input, ?PlanType $type, ?string $unit, array &$errors): array
+    {
+        $month = self::optionalInt($input['fixed_end_month'] ?? null);
+        $day   = self::optionalInt($input['fixed_end_day'] ?? null);
+
+        if ($type === null || !self::isYearBased($type, $unit) || $month === null) {
+            return [null, null];
+        }
+
+        if ($month < 1 || $month > 12) {
+            $errors['fixed_end_month'] = 'COM_JSM_ERROR_PLAN_FIXED_END_INVALID';
+
+            return [null, null];
+        }
+
+        $max = (int) (new \DateTimeImmutable(sprintf('2024-%02d-01', $month)))->format('t');
+        $day ??= $max;
+
+        if ($day < 1 || $day > $max) {
+            $errors['fixed_end_day'] = 'COM_JSM_ERROR_PLAN_FIXED_END_INVALID';
+        }
+
+        return [$month, $day];
     }
 
     private static function optionalInt(mixed $value): ?int

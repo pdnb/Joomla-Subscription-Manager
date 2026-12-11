@@ -424,7 +424,7 @@ final class Migration
     {
         $existing = [];
 
-        foreach ($this->db->setQuery('SELECT id, title, price, interval_unit, interval_count, alias, params FROM #__jsm_plans')->loadObjectList() as $p) {
+        foreach ($this->db->setQuery('SELECT id, title, price, interval_unit, interval_count, alias, params, fixed_end_month FROM #__jsm_plans')->loadObjectList() as $p) {
             $existing['alias'][(string) $p->alias] = true;
             $params = json_decode((string) $p->params, true);
 
@@ -433,7 +433,8 @@ final class Migration
             }
         }
 
-        $created = $skipped = 0;
+        [$fixedDay, $fixedMonth] = $this->j3FixedEnd();
+        $created = $skipped = $fixedSet = 0;
         $now     = new \DateTimeImmutable($this->nowUtc, $this->utc);
 
         foreach ($this->srcPlans as $pid => $p) {
@@ -444,6 +445,16 @@ final class Migration
                 $this->planMap[$pid]  = (int) $row->id;
                 $this->planRows[$pid] = ['id' => (int) $row->id, 'title' => (string) $row->title, 'price' => (string) $row->price, 'interval_unit' => $row->interval_unit, 'interval_count' => (int) $row->interval_count];
                 $skipped++;
+
+                if ($row->fixed_end_month === null) {
+                    $this->db->setQuery(
+                        $this->db->createQuery()->update('#__jsm_plans')
+                            ->set($this->db->quoteName('fixed_end_month') . ' = ' . $fixedMonth)
+                            ->set($this->db->quoteName('fixed_end_day') . ' = ' . $fixedDay)
+                            ->where($this->db->quoteName('id') . ' = ' . (int) $row->id)
+                    )->execute();
+                    $fixedSet++;
+                }
 
                 continue;
             }
@@ -460,6 +471,8 @@ final class Migration
                 'interval_unit'  => 'year',
                 'interval_count' => (int) $p->period_year,
                 'allow_auto_renew' => 0,
+                'fixed_end_month' => $fixedMonth,
+                'fixed_end_day'   => $fixedDay,
                 'state'          => (int) $p->published === 1 ? 1 : 0,
                 'ordering'       => (int) $p->ordering,
             ], 'USD', $now);
@@ -488,6 +501,26 @@ final class Migration
 
         $this->stats['plans_created'] = $created;
         $this->stats['plans_skipped'] = $skipped;
+        $this->stats['plans_fixed_end_set'] = $fixedSet;
+    }
+
+    /** J3 fixed expiry (expired_fix_day / expired_fix_month); 31 December when missing or invalid. @return array{0:int,1:int} */
+    private function j3FixedEnd(): array
+    {
+        $day = $month = 0;
+
+        try {
+            $cfg   = $this->src->setQuery('SELECT * FROM #__membership_configuration LIMIT 1')->loadObject();
+            $day   = (int) ($cfg->expired_fix_day ?? 0);
+            $month = (int) ($cfg->expired_fix_month ?? 0);
+        } catch (\Throwable) {
+        }
+
+        if ($day < 1 || $day > 31 || $month < 1 || $month > 12 || !checkdate($month, $day, 2024)) {
+            return [31, 12];
+        }
+
+        return [$day, $month];
     }
 
     private function importMembers(): void
@@ -814,7 +847,7 @@ final class Migration
         $this->out('');
         $this->out('=== REPORT ===');
         $this->out("Source: {$st['src_plans']} plans, {$st['src_subs']} subscriptions");
-        $this->out("Plans:    created {$st['plans_created']}, skipped (already imported) {$st['plans_skipped']}");
+        $this->out("Plans:    created {$st['plans_created']}, skipped (already imported) {$st['plans_skipped']}, fixed expiry set on existing {$st['plans_fixed_end_set']}");
         $this->out("Members:  created {$st['members_created']}, skipped (already existed) {$st['members_skipped']}");
         $this->out("Payment methods created: {$st['methods_created']}");
         $this->out(sprintf(

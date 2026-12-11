@@ -40,6 +40,7 @@ $heading = (string) ($this->params?->get('page_heading') ?: Text::_('COM_JSM_PLA
                                 <span class="jsm-price-amount"><?php echo JsmHtml::money((string) $plan->price, (string) $plan->currency); ?></span>
                             <?php endif; ?>
                             <span class="jsm-price-terms d-block small text-muted"><?php echo $this->escape(Text::sprintf($termsKey, ...$termsArgs)); ?></span>
+                            <?php if (($fe = JsmHtml::fixedEnd($plan)) !== '') : ?><span class="jsm-price-fixed-end d-block small text-muted"><?php echo $fe; ?></span><?php endif; ?>
                         </p>
                         <?php if ((int) $plan->trial_days > 0) : ?>
                             <p class="badge bg-info text-dark"><?php echo Text::plural('COM_JSM_TRIAL_DAYS_N', (int) $plan->trial_days); ?></p>

@@ -25,7 +25,7 @@ use Joomla\Database\ParameterType;
 final class PlanService
 {
     /** Columns whose changes are written to the audit log. */
-    private const AUDITED = ['title', 'plan_type', 'price', 'currency', 'interval_unit', 'interval_count', 'duration_days', 'trial_days', 'is_lifetime', 'grace_days', 'allow_auto_renew', 'state', 'access'];
+    private const AUDITED = ['title', 'plan_type', 'price', 'currency', 'interval_unit', 'interval_count', 'duration_days', 'trial_days', 'is_lifetime', 'fixed_end_month', 'fixed_end_day', 'grace_days', 'allow_auto_renew', 'state', 'access'];
 
     private readonly TransactionRunner $tx;
 

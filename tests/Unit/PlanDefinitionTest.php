@@ -120,4 +120,38 @@ final class PlanDefinitionTest extends TestCase
         self::assertSame('custom-alias', self::ok(['alias' => 'Custom Alias', 'plan_type' => 'monthly', 'price' => '1'])['alias']);
         self::assertSame('plan-20261210080000', self::ok(['title' => 'แพ็กเกจทอง', 'plan_type' => 'monthly', 'price' => '1'])['alias']);
     }
+
+    public function testFixedEndAcceptedForYearBasedPlans(): void
+    {
+        $r = self::ok(['plan_type' => 'annual', 'price' => '1', 'fixed_end_month' => '12', 'fixed_end_day' => '31']);
+        self::assertSame([12, 31], [$r['fixed_end_month'], $r['fixed_end_day']]);
+
+        $r = self::ok(['plan_type' => 'annual', 'price' => '1', 'fixed_end_month' => 2, 'fixed_end_day' => 29]);
+        self::assertSame([2, 29], [$r['fixed_end_month'], $r['fixed_end_day']]);
+
+        $r = self::ok(['plan_type' => 'custom', 'interval_unit' => 'year', 'interval_count' => 3, 'price' => '1', 'fixed_end_month' => 9, 'fixed_end_day' => 30]);
+        self::assertSame([9, 30], [$r['fixed_end_month'], $r['fixed_end_day']]);
+    }
+
+    public function testFixedEndDefaultsAndIgnoredCases(): void
+    {
+        $r = self::ok(['plan_type' => 'annual', 'price' => '1', 'fixed_end_month' => 12, 'fixed_end_day' => '']);
+        self::assertSame(31, $r['fixed_end_day']);
+
+        $r = self::ok(['plan_type' => 'annual', 'price' => '1', 'fixed_end_month' => '', 'fixed_end_day' => 31]);
+        self::assertSame([null, null], [$r['fixed_end_month'], $r['fixed_end_day']]);
+
+        $r = self::ok(['plan_type' => 'monthly', 'price' => '1', 'fixed_end_month' => 12, 'fixed_end_day' => 31]);
+        self::assertSame([null, null], [$r['fixed_end_month'], $r['fixed_end_day']]);
+
+        $r = self::ok(['plan_type' => 'custom', 'interval_unit' => 'month', 'interval_count' => 12, 'price' => '1', 'fixed_end_month' => 12, 'fixed_end_day' => 31]);
+        self::assertSame([null, null], [$r['fixed_end_month'], $r['fixed_end_day']]);
+    }
+
+    public function testFixedEndRejectsInvalidDates(): void
+    {
+        self::assertArrayHasKey('fixed_end_month', self::errors(['title' => 'X', 'plan_type' => 'annual', 'price' => '1', 'fixed_end_month' => 13, 'fixed_end_day' => 1]));
+        self::assertArrayHasKey('fixed_end_day', self::errors(['title' => 'X', 'plan_type' => 'annual', 'price' => '1', 'fixed_end_month' => 4, 'fixed_end_day' => 31]));
+        self::assertArrayHasKey('fixed_end_day', self::errors(['title' => 'X', 'plan_type' => 'annual', 'price' => '1', 'fixed_end_month' => 2, 'fixed_end_day' => 30]));
+    }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Jsm\Tests\Unit;
 
+use Jsm\Component\Jsm\Administrator\Domain\BillingTerms;
 use Jsm\Component\Jsm\Administrator\Domain\CouponDefinition;
 use Jsm\Component\Jsm\Administrator\Domain\CouponRule;
 use Jsm\Component\Jsm\Administrator\Domain\Money;
@@ -226,5 +227,80 @@ final class BillingDomainTest extends TestCase
         self::assertFalse(SubscriptionStatus::Pending->canTransitionTo(SubscriptionStatus::Grace));
         self::assertTrue(SubscriptionStatus::Grace->isEntitled());
         self::assertFalse(SubscriptionStatus::Cancelled->canTransitionTo(SubscriptionStatus::Active));
+    }
+
+    private static function fixedTerms(PlanType $type, ?string $unit, int $count, ?int $day, ?int $month): PlanTerms
+    {
+        return new PlanTerms(7, 'Annual', $type, $unit, $count, null, 0, false, Money::of('999.00', 'THB'), $day, $month);
+    }
+
+    /** @return array<string, array{PlanType, string, int, int, int, string, string}> */
+    public static function fixedEnds(): array
+    {
+        return [
+            'annual 31 Dec'            => [PlanType::Annual, 'year', 1, 31, 12, '2026-11-15 03:00:00', '2026-12-31 16:59:59'],
+            'custom 3 years'           => [PlanType::Custom, 'year', 3, 31, 12, '2026-11-15 03:00:00', '2028-12-31 16:59:59'],
+            'renewal from fixed moment' => [PlanType::Annual, 'year', 1, 31, 12, '2026-12-31 16:59:59', '2027-12-31 16:59:59'],
+            '30 Sep, passed this year'  => [PlanType::Annual, 'year', 1, 30, 9, '2026-10-05 00:00:00', '2027-09-30 16:59:59'],
+            '29 Feb non-leap target'    => [PlanType::Annual, 'year', 1, 29, 2, '2026-03-01 00:00:00', '2027-02-28 16:59:59'],
+            '29 Feb leap target'        => [PlanType::Annual, 'year', 1, 29, 2, '2027-03-01 00:00:00', '2028-02-29 16:59:59'],
+            'local date already next'   => [PlanType::Annual, 'year', 1, 31, 12, '2026-12-31 17:30:00', '2027-12-31 16:59:59'],
+        ];
+    }
+
+    #[DataProvider('fixedEnds')]
+    public function testFixedEndDate(PlanType $type, string $unit, int $count, int $day, int $month, string $from, string $expected): void
+    {
+        $terms = self::fixedTerms($type, $unit, $count, $day, $month);
+        $zone  = new \DateTimeZone('Asia/Bangkok');
+
+        self::assertTrue($terms->hasFixedEnd());
+        self::assertSame($expected, $terms->periodEnd(self::at($from), null, $zone)?->format('Y-m-d H:i:s'));
+        self::assertSame('UTC', $terms->fixedEnd(self::at($from), $zone)->format('e'));
+        // anchorDay is ignored for fixed plans
+        self::assertSame($expected, $terms->periodEnd(self::at($from), 15, $zone)?->format('Y-m-d H:i:s'));
+    }
+
+    public function testFixedEndIgnoredForNonYearPlans(): void
+    {
+        $monthly = self::fixedTerms(PlanType::Monthly, 'month', 1, 31, 12);
+
+        self::assertFalse($monthly->hasFixedEnd());
+        self::assertSame('2026-02-28 10:00:00', $monthly->periodEnd(self::at('2026-01-31 10:00:00'), null, new \DateTimeZone('Asia/Bangkok'))?->format('Y-m-d H:i:s'));
+
+        $customMonths = self::fixedTerms(PlanType::Custom, 'month', 12, 31, 12);
+        self::assertFalse($customMonths->hasFixedEnd());
+        self::assertFalse(self::terms(PlanType::Annual, 'year')->hasFixedEnd());
+    }
+
+    public function testFixedEndFromRowAndRejectsBadValues(): void
+    {
+        $row = (object) [
+            'id' => 1, 'title' => 'A', 'price' => '10.00', 'currency' => 'THB', 'plan_type' => 'annual',
+            'interval_unit' => 'year', 'interval_count' => 1, 'duration_days' => null, 'trial_days' => 0, 'is_lifetime' => 0,
+            'fixed_end_day' => '31', 'fixed_end_month' => '12',
+        ];
+        self::assertTrue(PlanTerms::fromPlan($row)->hasFixedEnd());
+
+        unset($row->fixed_end_day, $row->fixed_end_month);
+        self::assertFalse(PlanTerms::fromPlan($row)->hasFixedEnd());
+
+        $row->fixed_end_day = $row->fixed_end_month = '';
+        self::assertNull(PlanTerms::fromPlan($row)->fixedEndMonth);
+
+        $this->expectException(\InvalidArgumentException::class);
+        self::fixedTerms(PlanType::Annual, 'year', 1, 1, 13);
+    }
+
+    public function testBillingTermsFixedEnd(): void
+    {
+        $plan = (object) ['plan_type' => 'annual', 'interval_unit' => 'year', 'fixed_end_day' => 31, 'fixed_end_month' => 12];
+        self::assertSame(['COM_JSM_TERMS_FIXED_END', [31, 'DECEMBER']], BillingTerms::fixedEnd($plan));
+
+        $plan->plan_type = 'custom';
+        $plan->interval_unit = 'month';
+        self::assertNull(BillingTerms::fixedEnd($plan));
+        self::assertNull(BillingTerms::fixedEnd((object) ['plan_type' => 'annual', 'interval_unit' => 'year']));
+        self::assertNull(BillingTerms::fixedEnd((object) ['plan_type' => 'annual', 'interval_unit' => 'year', 'fixed_end_day' => 1, 'fixed_end_month' => 13]));
     }
 }

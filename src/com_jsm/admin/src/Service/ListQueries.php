@@ -48,7 +48,7 @@ final class ListQueries
             ->select($db->quoteName([
                 'p.id', 'p.title', 'p.alias', 'p.plan_type', 'p.price', 'p.currency', 'p.interval_unit', 'p.interval_count',
                 'p.duration_days', 'p.is_lifetime', 'p.state', 'p.ordering', 'p.access', 'p.language', 'p.catid',
-                'p.checked_out', 'p.checked_out_time',
+                'p.checked_out', 'p.checked_out_time', 'p.fixed_end_month', 'p.fixed_end_day',
             ]))
             ->select('(' . $countSub . ') AS ' . $db->quoteName('subscriber_count'))
             ->select($db->quoteName(['c.title', 'uc.name', 'ag.title'], ['category_title', 'editor', 'access_level']))

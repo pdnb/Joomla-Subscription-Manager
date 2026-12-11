@@ -9,7 +9,9 @@ declare(strict_types=1);
 
 namespace Jsm\Component\Jsm\Administrator\Helper;
 
+use Jsm\Component\Jsm\Administrator\Domain\BillingTerms;
 use Jsm\Component\Jsm\Administrator\Domain\Money;
+use Joomla\CMS\Language\Text;
 
 /** Presentation helpers. Every return value is HTML-safe. */
 final class JsmHtml
@@ -28,6 +30,14 @@ final class JsmHtml
         $grouped = strrev(implode(',', str_split(strrev($int), 3)));
 
         return htmlspecialchars(($negative ? '-' : '') . $grouped . '.' . $frac . ' ' . strtoupper($currency), ENT_QUOTES, 'UTF-8');
+    }
+
+    /** "Ends every 31 December" for plans with a fixed expiry date, else an empty string. */
+    public static function fixedEnd(object $plan): string
+    {
+        $fixed = BillingTerms::fixedEnd($plan);
+
+        return $fixed === null ? '' : htmlspecialchars(Text::sprintf($fixed[0], $fixed[1][0], Text::_($fixed[1][1])), ENT_QUOTES, 'UTF-8');
     }
 
     /** Bootstrap badge for a status value; $label is the already-translated text (defaults to the raw value). */
