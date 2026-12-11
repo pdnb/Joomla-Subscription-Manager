@@ -88,7 +88,8 @@ export default async function m1() {
     marks: [
       { n: 1, loc: me.locator('main').getByRole('heading', { name: '3 Years Student Membership' }) },
       { n: 2, loc: me.locator('main').getByRole('heading', { name: '3 Years Regular Membership' }) },
-      { n: 3, loc: me.locator('main').getByRole('link', { name: 'View details' }).last() },
+      { n: 3, loc: me.locator('main').getByText(/^Ends every/).last() },
+      { n: 4, loc: me.locator('main').getByRole('link', { name: 'View details' }).last() },
     ],
   });
   await click(me.locator('main').getByRole('link', { name: 'View details' }).last());
@@ -101,9 +102,10 @@ export default async function m1() {
     caption: 'หน้ายืนยันการสั่งซื้อ (Checkout)',
     marks: [
       { n: 1, loc: me.locator('main h2').first() },
-      { n: 2, loc: me.locator('#jsm-coupon') },
-      { n: 3, loc: me.getByRole('button', { name: 'Apply' }) },
-      { n: 4, loc: me.getByRole('button', { name: 'Place order' }) },
+      { n: 2, loc: me.locator('main').getByText(/^Valid until/) },
+      { n: 3, loc: me.locator('#jsm-coupon') },
+      { n: 4, loc: me.getByRole('button', { name: 'Apply' }) },
+      { n: 5, loc: me.getByRole('button', { name: 'Place order' }) },
     ],
   });
   await click(me.getByRole('button', { name: 'Place order' }));

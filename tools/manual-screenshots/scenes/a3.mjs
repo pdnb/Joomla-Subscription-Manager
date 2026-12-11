@@ -28,9 +28,11 @@ export default async function a3() {
       { n: 1, loc: p.locator('#jform_title') },
       { n: 2, loc: p.locator('#jform_price') },
       { n: 3, loc: p.locator('#jform_interval_count') },
-      { n: 4, loc: p.locator('#jform_description').locator('xpath=ancestor::div[contains(@class,"control-group")][1]') },
-      { n: 5, loc: p.locator('#jform_state') },
-      { n: 6, loc: p.getByRole('button', { name: 'Save & Close' }) },
+      { n: 4, loc: p.locator('#jform_fixed_end_month') },
+      { n: 5, loc: p.locator('#jform_fixed_end_day') },
+      { n: 6, loc: p.locator('#jform_description').locator('xpath=ancestor::div[contains(@class,"control-group")][1]') },
+      { n: 7, loc: p.locator('#jform_state') },
+      { n: 8, loc: p.getByRole('button', { name: 'Save & Close' }) },
     ],
   });
   await p.getByRole('tab', { name: 'User Groups' }).or(p.getByRole('button', { name: 'User Groups' })).first().click();
