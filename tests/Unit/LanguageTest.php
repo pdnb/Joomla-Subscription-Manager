@@ -136,6 +136,24 @@ final class LanguageTest extends TestCase
         return array_keys(parse_ini_file($path, false, INI_SCANNER_RAW) ?: []);
     }
 
+    /**
+     * The subscription page suspends one subscription, not the member: its button must not reuse the member
+     * page's "Suspend member" label.
+     */
+    public function testSubscriptionPageNamesItsOwnSuspendAction(): void
+    {
+        $tmpl = (string) file_get_contents(self::ROOT . '/admin/tmpl/subscription/default.php');
+
+        self::assertStringContainsString("Text::_('COM_JSM_ACTION_SUSPEND_SUBSCRIPTION')", $tmpl);
+        self::assertStringNotContainsString("Text::_('COM_JSM_ACTION_SUSPEND')", $tmpl);
+
+        foreach (['en-GB' => 'member', 'th-TH' => 'สมาชิก'] as $lang => $memberWord) {
+            $ini = parse_ini_file(self::ROOT . "/admin/language/$lang/com_jsm.ini", false, INI_SCANNER_RAW) ?: [];
+            self::assertArrayHasKey('COM_JSM_ACTION_SUSPEND_SUBSCRIPTION', $ini, $lang);
+            self::assertStringNotContainsStringIgnoringCase($memberWord, $ini['COM_JSM_ACTION_SUSPEND_SUBSCRIPTION'], $lang);
+        }
+    }
+
     /** @return list<string> */
     private static function keys(string $relative): array
     {

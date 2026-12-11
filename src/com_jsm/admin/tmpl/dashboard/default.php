@@ -77,7 +77,7 @@ $cards = [
     <p class="small text-muted"><?php echo Text::_('COM_JSM_REVENUE_DEFINITION'); ?></p>
 
     <div class="row g-3">
-        <div class="col-lg-6">
+        <div class="col-12">
             <div class="card">
                 <h2 class="card-header h5"><?php echo Text::_('COM_JSM_RECENT_TRANSACTIONS'); ?></h2>
                 <div class="table-responsive">
@@ -108,7 +108,7 @@ $cards = [
                 </div>
             </div>
         </div>
-        <div class="col-lg-6">
+        <div class="col-12">
             <div class="card">
                 <h2 class="card-header h5"><?php echo Text::_('COM_JSM_UPCOMING_EXPIRATIONS'); ?></h2>
                 <div class="table-responsive">
