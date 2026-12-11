@@ -51,6 +51,11 @@ $usage = $this->item->usage ?? ['order_items' => 0, 'subscriptions' => 0];
         <?php echo $this->form->renderField('features'); ?>
         <?php echo HTMLHelper::_('uitab.endTab'); ?>
 
+        <?php echo HTMLHelper::_('uitab.addTab', 'planTab', 'usergroups', Text::_('COM_JSM_FIELDSET_USERGROUPS')); ?>
+        <p class="text-muted"><?php echo Text::_('COM_JSM_FIELD_PLAN_USERGROUPS_DESC'); ?></p>
+        <?php echo $this->form->renderField('usergroups'); ?>
+        <?php echo HTMLHelper::_('uitab.endTab'); ?>
+
         <?php echo HTMLHelper::_('uitab.endTabSet'); ?>
     </div>
     <?php echo $this->form->renderControlFields(); ?>

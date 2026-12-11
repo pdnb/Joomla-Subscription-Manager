@@ -1,4 +1,4 @@
-# Database Schema (v1.7.0)
+# Database Schema (v1.8.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -28,6 +28,14 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 | 20 | `#__jsm_audit_logs` | Append-only audit trail (secrets redacted) | Indexed by entity, action and created |
 | 21 | `#__jsm_charge_attempts` | Automatic renewal charges (1.5.0): subscription, period end, attempt number, order, payment, provider, idempotency key, status, retryable, error code, provider reference and reduced response | UNIQUE (subscription, period_end, attempt_no), UNIQUE idempotency_key; FK subscription, order, payment RESTRICT |
 | 22 | `#__jsm_task_runs` | Scheduled routine history (1.5.0): routine, trigger (`scheduler`, `cli`, `admin`), status (`running`, `ok`, `failed`, `skipped`), summary counts (JSON), error, start and finish; pruned after 90 days | `idx_routine_started` |
+| 23 | `#__jsm_plan_usergroups` | Joomla user groups granted by a plan (1.8.0). A member is kept in the union of the groups of their entitled plans; only groups mapped to some plan are ever removed | UNIQUE (plan, group); FK plan CASCADE; no FK to `#__usergroups` (core table, stale ids ignored) |
+
+### 1.8.0 additions
+
+* `#__jsm_plan_usergroups` (above); 26 foreign keys in total. `UserGroupSync` writes `#__user_usergroup_map`
+  inside the transaction of each subscription or member status change (hooked in `SubscriptionHistory::record()`
+  and `MemberService`), so a rollback reverts group changes too. Groups with `core.admin` or `core.login.admin`
+  can't be mapped. A change is audited as `member.groups_sync`.
 
 ### 1.5.0 additions
 
@@ -85,6 +93,7 @@ ranges on `paid_at`. Amounts are summed as integers in minor units, never as flo
 | 1.5.0 | `1.5.0.sql` | `#__jsm_notifications.locked_until`, `modified`, `idx_related`; `#__jsm_charge_attempts`; `#__jsm_task_runs` |
 | 1.6.0 | `1.6.0.sql` | None (comments only). Reports read existing tables; the file makes `#__schemas` record 1.6.0 |
 | 1.7.0 | `1.7.0.sql` | Seeds the unpublished `twoctwop` row in `#__jsm_payment_methods` (2C2P plugin). No schema change |
+| 1.8.0 | `1.8.0.sql` | `#__jsm_plan_usergroups` (plan to Joomla user group mapping), FK `fk_jsm_plan_usergroups_plan` CASCADE |
 
 Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
 idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables; new

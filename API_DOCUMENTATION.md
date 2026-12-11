@@ -141,6 +141,7 @@ the routine failed; the log line carries the counts.
 | `jsm.payments.cleanup` | `payments()->expireDue()`, `orders()->expireDue()`, `taskRunner()->prune()` | `payments_expired`, `orders_expired`, `runs_pruned` |
 | `jsm.notifications.send` | `notifications()->send(batch)` | `sent`, `failed`, `abandoned` |
 | `jsm.notifications.retry` | `notifications()->retryFailed(batch)` | `sent`, `failed`, `abandoned` |
+| `jsm.users.groups` | `userGroups()->reconcileAll(batch)` | `users`, `added`, `removed` |
 
 ## Services
 
@@ -155,6 +156,7 @@ the routine failed; the log line carries the counts.
 | `accessRules()` → `AccessRuleService` | `get()`, `save($input, $actorId, $id)`, `delete()`, `planIds($type, $id)` |
 | `renewals()` → `RenewalService` | `renewalMode($sub)` (`automatic`/`manual`), `sendReminders()`, `issueOrders()`, `chargeDue()`, `attempts($subId)`, `recentAttempts()`, static `reminderThreshold($daysLeft, $thresholds)` |
 | `notifications()` → `NotificationService` | `subscriptionEvent(NotificationEvent, $subId, $dedupe, $tags, $dateTags)`, `orderEvent()`, `paymentEvent()`, `adminSubscriptionEvent($orderId)`, `send()`, `retryFailed()`, `requeue($id)`, `get()`, `forRelated($type, $id)`, static `backoffMinutes($attempt)` |
+| `userGroups()` → `UserGroupSync` (1.8.0) | `planGroups($planId)`, `setPlanGroups($planId, $groupIds)`, `managedGroups()`, `preview($userId)`, `syncUser($userId, $actorType, $actorId)`, `reconcileAll($limit)` |
 | `automation()` → `AutomationService` | `run($routine, ?$batch, $trigger)` → `{run_id, status, summary, error}`; `ROUTINES` |
 | `taskRunner()` → `TaskRunner` | `run($routine, $trigger, Closure)`, `lastRuns()`, `recent()`, `prune()` |
 | `reports()` → `ReportService` (1.6.0) | static `range($from, $to, $zone)` → UTC `DateRange` for inclusive local dates, static `defaultDates($now, $zone)`; `revenue($range)`, `revenueByPeriod($range, $zone, 'day'\|'month')`, `revenueByPlan($range)`, `revenueByMethod($range)`, `refundsMade($range)`, `paymentsByStatus($range)`, `subscriptionMovement($range)`, `subscriptionsByPlan()`, `members($range)`; `export($type, $range, $zone, $granularity)` → generator of rows, header first, for the types in `EXPORTS` |

@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.8.0] - 2026-12-11 (Plan user groups)
+
+### Added
+- **Joomla user groups per plan.** New `#__jsm_plan_usergroups` table and a *User Groups* tab on the plan form.
+  Members with an entitled subscription (the same rule as content access, so a grace period still counts) are
+  added to the plan's groups; when no entitled plan grants a group any more, it is removed.
+  - Only groups mapped to at least one plan are ever removed. Every other group a user holds is left alone,
+    and users without a JSM member row are never touched.
+  - Groups that can log in to the administrator or administer the site (`core.login.admin`, `core.admin`)
+    cannot be mapped.
+  - `UserGroupSync` runs inside the transaction of each subscription or member status change, writes
+    `#__user_usergroup_map` directly (idempotent, no user events or mail) and audits changes as
+    `member.groups_sync`.
+  - Saving a plan with a changed group set re-syncs existing members in the same request.
+- **Task routine `jsm.users.groups`** (*JSM - Sync user groups*) in `plg_task_jsm`, also on the Automation page:
+  a safety net that reconciles every member in batches. Summary: `users`, `added`, `removed`.
+- English and Thai strings; `UserGroupSyncTest`; install test checks the new table and 26 foreign keys.
+
+### Changed
+- Version 1.8.0 for the package, component and all seven plugins. `sql/updates/mysql/1.8.0.sql` creates the
+  table.
+
 ## [1.7.0] - 2026-12-11 (2C2P payment gateway)
 
 ### Added

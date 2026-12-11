@@ -153,6 +153,7 @@ onAfterRender / onPageCacheIsExcluded ─▶ no-store, no page │        └─
 |---|---|
 | `SubscriptionAccessService` | Entitled plans per user (memoised per request), rule resolution (article → nearest category up the tree), decisions with a reason (`unrestricted`, `entitled`, `bypass`, `guest`, `no_plan`) |
 | `AccessRuleService` | Validates and saves rules with their plans (one transaction), on-site redirect check, audit |
+| `UserGroupSync` (1.8.0) | Plan to Joomla user group mapping (`#__jsm_plan_usergroups`); keeps members in the groups of their entitled plans, writing `#__user_usergroup_map` inside the status-change transaction; removes only groups mapped to some plan; `reconcileAll` backs the `jsm.users.groups` routine |
 | `DownloadService` / `DownloadStorage` | Upload, replace, delete with history check; `authorize()` locks the row, checks plan and limit, logs, and returns the absolute path for streaming |
 | `Access\AccessGate` | Shared by both plugins: bypass permission, notice HTML, protected-page flag for cache headers |
 | `plg_content_jsm` | Locks article text in every `onContentPrepare` context that carries article text (including article modules, matched by introduction, and the Smart Search indexer); fails closed |
@@ -172,7 +173,8 @@ Admin "Run now" ─ AutomationController ─────────────
                                                             ├─ SubscriptionService::processLifecycle (expire | grace)
                                                             ├─ RenewalService: sendReminders, issueOrders, chargeDue
                                                             ├─ PaymentService / OrderService::expireDue (cleanup)
-                                                            └─ NotificationService: send, retryFailed
+                                                            ├─ NotificationService: send, retryFailed
+                                                            └─ UserGroupSync::reconcileAll (jsm.users.groups)
 ```
 
 * **Idempotency.** Routines select only due rows and re-check them under a row lock; every state change is
@@ -221,5 +223,5 @@ Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscriptio
 | 3 ✅ | Subscription service and state transitions, orders with price snapshots, checkout, coupons, one-time billing, manual renewal, recurring renewal-order workflow, grace period, cancellation, plan changes; admin subscriptions/orders/coupons; member checkout, orders and actions |
 | 4 ✅ | `PaymentGatewayInterface`, bank / PromptPay / gateway (Stripe Checkout) plugins, verified callbacks, signed webhooks with replay protection and idempotency, slip storage, refunds, admin payments / methods / webhook events, member payment pages |
 | 5 ✅ | `SubscriptionAccessService`, access rules for articles, categories, menu items and modules, content plugin, system route guard, protected downloads with private storage and logs, cache isolation |
-| 6 ✅ | Task plugin with 8 routines, task runner and history, manual vs automatic renewal, off-session charging with retry policy, notification queue with com_mails templates, admin Notifications and Automation |
+| 6 ✅ | Task plugin with 8 routines (9 since 1.8.0: user group sync), task runner and history, manual vs automatic renewal, off-session charging with retry policy, notification queue with com_mails templates, admin Notifications and Automation |
 | 7 ✅ | Reports and revenue, CSV exports, manifest and language tests, install test on PHP 8.3, clean-site install on Joomla 6.2.2, upgrade from 1.5.0, release checklist |

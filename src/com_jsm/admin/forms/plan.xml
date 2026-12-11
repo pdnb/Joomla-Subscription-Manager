@@ -38,6 +38,9 @@
 		<field name="features" type="subform" label="COM_JSM_FIELD_FEATURES" multiple="true" min="0" max="50"
 			formsource="administrator/components/com_jsm/forms/plan_feature.xml" layout="joomla.form.field.subform.repeatable-table" buttons="add,remove,move" />
 	</fieldset>
+	<fieldset name="usergroups" label="COM_JSM_FIELDSET_USERGROUPS">
+		<field name="usergroups" type="usergrouplist" label="COM_JSM_FIELD_PLAN_USERGROUPS" description="COM_JSM_FIELD_PLAN_USERGROUPS_DESC" multiple="true" layout="joomla.form.field.list-fancy-select" filter="intarray" />
+	</fieldset>
 	<fieldset name="global">
 		<field name="state" type="list" label="JSTATUS" class="form-select-color-state" default="1" validate="options">
 			<option value="1">JPUBLISHED</option>

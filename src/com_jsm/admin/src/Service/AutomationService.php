@@ -30,6 +30,7 @@ final class AutomationService
         'jsm.payments.cleanup'      => 500,
         'jsm.notifications.send'    => 50,
         'jsm.notifications.retry'   => 50,
+        'jsm.users.groups'          => 500,
     ];
 
     public const MAX_BATCH = 5000;
@@ -41,7 +42,8 @@ final class AutomationService
         private readonly RenewalService $renewals,
         private readonly PaymentService $payments,
         private readonly OrderService $orders,
-        private readonly NotificationService $notifications
+        private readonly NotificationService $notifications,
+        private readonly UserGroupSync $userGroups
     ) {
     }
 
@@ -79,6 +81,7 @@ final class AutomationService
             ],
             'jsm.notifications.send'   => $this->notifications->send($limit),
             'jsm.notifications.retry'  => $this->notifications->retryFailed($limit),
+            'jsm.users.groups'         => $this->userGroups->reconcileAll($limit),
             default                    => throw new \LogicException('Unhandled routine ' . $routine),
         };
     }

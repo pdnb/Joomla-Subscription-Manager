@@ -540,7 +540,7 @@ try {
     $mgr->request('administrator/index.php?option=com_jsm', ['task' => 'automation.run', 'routine' => 'jsm.subscriptions.grace', Browser::token($mgrAuto['body']) => 1]);
     check((int) $one("SELECT COUNT(*) FROM {$p}jsm_task_runs WHERE trigger_source = 'admin'") === $runsBefore, 'forged routine run denied');
     $auto = $su->request('administrator/index.php?option=com_jsm&view=automation');
-    check($auto['status'] === 200 && substr_count($auto['body'], 'task=automation.run') === 8, 'super user can run each of the 8 routines');
+    check($auto['status'] === 200 && substr_count($auto['body'], 'task=automation.run') === 9, 'super user can run each of the 9 routines');
     $su->request('administrator/index.php?option=com_jsm', ['task' => 'automation.run', 'routine' => 'jsm.unknown', Browser::token($auto['body']) => 1]);
     $su->request('administrator/index.php?option=com_jsm', ['task' => 'automation.run', 'routine' => 'jsm.subscriptions.grace', Browser::token($auto['body']) => 1]);
     $run = $row("SELECT routine, status, trigger_source FROM {$p}jsm_task_runs WHERE trigger_source = 'admin' ORDER BY id DESC LIMIT 1");
