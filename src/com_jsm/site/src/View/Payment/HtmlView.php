@@ -45,6 +45,8 @@ class HtmlView extends MemberPage
 
     protected int $maxKb = 5120;
 
+    protected ?object $receipt = null;
+
     public function display($tpl = null): void
     {
         $this->prepare('payment', 'COM_JSM_PAYMENT_TITLE');
@@ -67,6 +69,7 @@ class HtmlView extends MemberPage
             || new \DateTimeImmutable((string) $this->payment->expires_at, new \DateTimeZone('UTC')) > $services->clock()->now());
         $this->canUpload    = $this->open && ($payments->registry()->get((string) $this->payment->provider)?->capabilities()->slipUpload ?? false);
         $this->maxKb        = $services->settings()->slipMaxKb;
+        $this->receipt      = $services->receipts()->byPayments([(int) $this->payment->id])[(int) $this->payment->id] ?? null;
 
         if ($this->type === 'qr' && $this->windowOpen) {
             $this->getDocument()->getWebAssetManager()->useScript('com_jsm.qr');

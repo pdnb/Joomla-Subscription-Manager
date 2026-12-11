@@ -44,7 +44,8 @@ final class OrderFulfilmentService
         private readonly TransactionRunner $tx,
         private readonly OrderService $orders,
         private readonly SubscriptionService $subscriptions,
-        private readonly ?NotificationService $notifications = null
+        private readonly ?NotificationService $notifications = null,
+        private readonly ?ReceiptService $receipts = null
     ) {
     }
 
@@ -163,6 +164,8 @@ final class OrderFulfilmentService
 
         if ($paymentId !== null) {
             $this->notifications?->paymentEvent(NotificationEvent::PaymentConfirmed, $paymentId, 'payment_confirmed:' . $paymentId);
+            // After applyPaidOrder, so the receipt line sees the subscription's new end date; same transaction.
+            $this->receipts?->issueForPayment($paymentId, $paidAt);
         }
 
         if ($order->order_type === OrderType::New->value && $order->subscription_id) {

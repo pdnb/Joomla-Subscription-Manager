@@ -11,6 +11,7 @@ use Jsm\Component\Jsm\Administrator\Helper\JsmHtml;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
+use Joomla\CMS\Session\Session;
 
 /** @var \Jsm\Component\Jsm\Site\View\Order\HtmlView $this */
 $o    = $this->order;
@@ -79,7 +80,10 @@ $date = static fn (?string $v): string => $v ? HTMLHelper::_('date', $v, Text::_
             <?php foreach ($this->payments as $p) : ?>
                 <li><a href="<?php echo Route::_('index.php?option=com_jsm&view=payment&id=' . (int) $p->id); ?>"><?php echo $this->escape((string) $p->payment_number); ?></a>
                     <?php echo JsmHtml::statusBadge((string) $p->status, Text::_('COM_JSM_PAYMENT_STATUS_' . strtoupper((string) $p->status))); ?>
-                    <span class="text-muted small"><?php echo $date($p->paid_at ?: $p->created); ?></span></li>
+                    <span class="text-muted small"><?php echo $date($p->paid_at ?: $p->created); ?></span>
+                    <?php if (isset($this->receipts[(int) $p->id])) : ?>
+                        <a class="btn btn-sm btn-outline-primary ms-2" target="_blank" rel="noopener noreferrer" href="<?php echo Route::_('index.php?option=com_jsm&task=receipt.download&id=' . (int) $this->receipts[(int) $p->id]->id . '&' . Session::getFormToken() . '=1'); ?>"><?php echo Text::_('COM_JSM_RECEIPT_DOWNLOAD'); ?></a>
+                    <?php endif; ?></li>
             <?php endforeach; ?>
         </ul>
     <?php endif; ?>

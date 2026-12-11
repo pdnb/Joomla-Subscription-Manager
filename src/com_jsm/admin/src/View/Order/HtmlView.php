@@ -36,6 +36,9 @@ class HtmlView extends BaseHtmlView
 
     protected ?object $customer = null;
 
+    /** @var array<int, object> receipt (id, number) by payment id */
+    protected array $receipts = [];
+
     protected bool $canCancel = false;
 
     public function display($tpl = null): void
@@ -52,6 +55,7 @@ class HtmlView extends BaseHtmlView
         }
 
         $this->payments = $orders->payments($id);
+        $this->receipts = $services->receipts()->byPayments(array_map(static fn (object $p): int => (int) $p->id, $this->payments));
         $db             = $services->db();
         $uid            = (int) $this->order->user_id;
         $this->customer = $db->setQuery(

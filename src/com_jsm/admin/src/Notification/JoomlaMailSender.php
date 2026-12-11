@@ -56,6 +56,11 @@ final class JoomlaMailSender implements MailSender
         // Every value is plain text (names and plan titles come from people): escape them in HTML bodies.
         $mail->addUnsafeTags(array_keys($message->tags));
 
+        // Joomla attaches a string that is not an existing file path as in-memory content.
+        foreach ($message->attachments as $name => $bytes) {
+            $mail->addAttachment((string) $name, $bytes);
+        }
+
         if (!$mail->send()) {
             throw new \RuntimeException('Mail template ' . $message->templateId . ' is not installed');
         }

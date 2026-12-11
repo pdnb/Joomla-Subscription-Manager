@@ -44,6 +44,7 @@
 			<menu link="option=com_jsm&amp;view=subscriptions" view="subscriptions">COM_JSM_SUBMENU_SUBSCRIPTIONS</menu>
 			<menu link="option=com_jsm&amp;view=orders" view="orders">COM_JSM_SUBMENU_ORDERS</menu>
 			<menu link="option=com_jsm&amp;view=payments" view="payments">COM_JSM_SUBMENU_PAYMENTS</menu>
+			<menu link="option=com_jsm&amp;view=receipts" view="receipts">COM_JSM_SUBMENU_RECEIPTS</menu>
 			<menu link="option=com_jsm&amp;view=paymentmethods" view="paymentmethods">COM_JSM_SUBMENU_PAYMENT_METHODS</menu>
 			<menu link="option=com_jsm&amp;view=webhookevents" view="webhookevents">COM_JSM_SUBMENU_WEBHOOKS</menu>
 			<menu link="option=com_jsm&amp;view=coupons" view="coupons">COM_JSM_SUBMENU_COUPONS</menu>

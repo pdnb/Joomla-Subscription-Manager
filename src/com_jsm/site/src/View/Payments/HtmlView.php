@@ -22,10 +22,15 @@ class HtmlView extends MemberPage
     /** @var list<object> */
     protected array $payments = [];
 
+    /** @var array<int, object> receipt (id, number) by payment id */
+    protected array $receipts = [];
+
     public function display($tpl = null): void
     {
         $this->prepare('payments', 'COM_JSM_MY_PAYMENTS');
-        $this->payments = Services::get()->payments()->listForUser($this->buyer->userId);
+        $services       = Services::get();
+        $this->payments = $services->payments()->listForUser($this->buyer->userId);
+        $this->receipts = $services->receipts()->byPayments(array_map(static fn (object $p): int => (int) $p->id, $this->payments));
 
         parent::display($tpl);
     }

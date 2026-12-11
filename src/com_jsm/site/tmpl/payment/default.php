@@ -11,6 +11,7 @@ use Jsm\Component\Jsm\Administrator\Helper\JsmHtml;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
+use Joomla\CMS\Session\Session;
 
 /** @var \Jsm\Component\Jsm\Site\View\Payment\HtmlView $this */
 $p    = $this->payment;
@@ -38,6 +39,11 @@ $form = Route::_('index.php?option=com_jsm');
         </div>
     <?php elseif ($p->status === 'pending' && !$this->open) : ?>
         <div class="alert alert-warning" role="status"><?php echo Text::_('COM_JSM_PAYMENT_WINDOW_CLOSED'); ?></div>
+    <?php endif; ?>
+
+    <?php if ($this->receipt !== null) : ?>
+        <p><a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="<?php echo Route::_('index.php?option=com_jsm&task=receipt.download&id=' . (int) $this->receipt->id . '&' . Session::getFormToken() . '=1'); ?>"><?php echo Text::_('COM_JSM_RECEIPT_DOWNLOAD'); ?></a>
+            <span class="text-muted small"><?php echo Text::sprintf('COM_JSM_RECEIPT_NUMBER', $this->escape((string) $this->receipt->receipt_number)); ?></span></p>
     <?php endif; ?>
 
     <?php if ($this->open && $this->type === 'qr') : ?>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fields name="filter">
+		<field name="search" type="text" inputmode="search" label="COM_JSM_FILTER_SEARCH_RECEIPTS" description="COM_JSM_FILTER_SEARCH_RECEIPTS_DESC" hint="JSEARCH_FILTER" />
+		<field name="date_from" type="calendar" label="COM_JSM_FILTER_DATE_FROM" hint="COM_JSM_FILTER_DATE_FROM" format="%Y-%m-%d" filter="none" class="js-select-submit-on-change" />
+		<field name="date_to" type="calendar" label="COM_JSM_FILTER_DATE_TO" hint="COM_JSM_FILTER_DATE_TO" format="%Y-%m-%d" filter="none" class="js-select-submit-on-change" />
+		<field name="source" type="list" label="COM_JSM_HEADING_SOURCE" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_RECEIPT_SOURCE</option>
+			<option value="jsm">COM_JSM_RECEIPT_SOURCE_JSM</option>
+			<option value="j3">COM_JSM_RECEIPT_SOURCE_J3</option>
+		</field>
+	</fields>
+	<fields name="list">
+		<field name="fullordering" type="list" label="JGLOBAL_SORT_BY" class="js-select-submit-on-change" default="r.id DESC" validate="options">
+			<option value="">JGLOBAL_SORT_BY</option>
+			<option value="r.issued_on DESC">COM_JSM_SORT_ISSUED_DESC</option>
+			<option value="r.issued_on ASC">COM_JSM_SORT_ISSUED_ASC</option>
+			<option value="r.amount DESC">COM_JSM_SORT_TOTAL_DESC</option>
+			<option value="r.payer_name ASC">COM_JSM_SORT_NAME_ASC</option>
+			<option value="r.id ASC">JGRID_HEADING_ID_ASC</option>
+			<option value="r.id DESC">JGRID_HEADING_ID_DESC</option>
+		</field>
+		<field name="limit" type="limitbox" label="JGLOBAL_LIST_LIMIT" default="25" class="js-select-submit-on-change" />
+	</fields>
+</form>

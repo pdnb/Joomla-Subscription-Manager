@@ -35,6 +35,9 @@ class HtmlView extends MemberPage
     /** @var list<object> */
     protected array $payments = [];
 
+    /** @var array<int, object> receipt (id, number) by payment id */
+    protected array $receipts = [];
+
     /** An open payment (awaiting payer action or verification) the member should continue with. */
     protected ?object $openPayment = null;
 
@@ -53,6 +56,7 @@ class HtmlView extends MemberPage
 
         $this->canCancel = $this->order->status === 'pending' && !$orders->hasPaymentInFlight($id);
         $this->payments  = $orders->payments($id);
+        $this->receipts  = Services::get()->receipts()->byPayments(array_map(static fn (object $p): int => (int) $p->id, $this->payments));
 
         foreach ($this->payments as $payment) {
             if (\in_array($payment->status, PaymentStatus::awaitingValues(), true)) {

@@ -17,6 +17,8 @@ use Joomla\Registry\Registry;
  */
 final class Settings
 {
+    public const DEFAULT_RECEIPT_FOOTER = 'This official receipt is a computer-generated advice and requires no signature.';
+
     public function __construct(
         public readonly string $defaultCurrency = 'THB',
         public readonly int $graceDays = 3,
@@ -41,7 +43,18 @@ final class Settings
         public readonly string $siteTimezone = 'UTC',
         public readonly string $siteLanguage = 'en-GB',
         /** Automatic charges run this many hours before next_billing_at, so the renewal is paid before access ends. */
-        public readonly int $chargeLeadHours = 24
+        public readonly int $chargeLeadHours = 24,
+        public readonly bool $receiptsEnabled = true,
+        /** The next receipt number is at least this value (continues a number series that started elsewhere). */
+        public readonly int $receiptStart = 1,
+        /** Joomla media path of the logo printed on receipts (JPEG or PNG); empty for none. */
+        public readonly string $receiptLogo = '',
+        /** Header lines (issuer name, address) printed at the top left of a receipt. */
+        public readonly string $receiptIssuer = '',
+        public readonly string $receiptFooter = self::DEFAULT_RECEIPT_FOOTER,
+        /** Names of the com_users user custom fields printed as Affiliation and Country. */
+        public readonly string $fieldAffiliation = 'affiliation',
+        public readonly string $fieldCountry = 'country_of_citizenship'
     ) {
     }
 
@@ -97,7 +110,14 @@ final class Settings
             mb_substr(trim($get('_sitename', '')), 0, 200),
             self::timezone($get('_offset', 'UTC')),
             preg_match('/^[a-z]{2,3}-[A-Z]{2}$/', $get('_language', 'en-GB')) ? $get('_language', 'en-GB') : 'en-GB',
-            self::clamp((int) $get('charge_lead_hours', 24), 0, 168)
+            self::clamp((int) $get('charge_lead_hours', 24), 0, 168),
+            (int) $get('receipts_enabled', 1) === 1,
+            self::clamp((int) $get('receipt_start', 1), 1, 999999999),
+            self::mediaPath($get('receipt_logo', '')),
+            mb_substr(trim(str_replace("\r", '', $get('receipt_issuer', ''))), 0, 1000),
+            mb_substr(trim($get('receipt_footer', self::DEFAULT_RECEIPT_FOOTER)), 0, 500),
+            self::fieldName($get('field_affiliation', 'affiliation'), 'affiliation'),
+            self::fieldName($get('field_country', 'country_of_citizenship'), 'country_of_citizenship')
         );
     }
 
@@ -151,6 +171,21 @@ final class Settings
         }
 
         return rtrim($value, '/');
+    }
+
+    /** Joomla's media field stores "images/logo.png#joomlaImage://local-images/logo.png?width=1&height=2": keep the path. */
+    private static function mediaPath(string $value): string
+    {
+        $path = trim(explode('#', $value, 2)[0]);
+
+        return str_contains($path, '..') || str_contains($path, "\0") ? '' : ltrim($path, '/\\');
+    }
+
+    private static function fieldName(string $value, string $default): string
+    {
+        $value = trim($value);
+
+        return preg_match('/^[A-Za-z0-9_.-]{1,100}$/', $value) ? $value : $default;
     }
 
     private static function timezone(string $value): string

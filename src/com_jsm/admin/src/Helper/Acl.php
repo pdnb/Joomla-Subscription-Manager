@@ -37,6 +37,8 @@ final class Acl
         'paymentmethod.publish'    => 'core.edit.state',
         'paymentmethod.unpublish'  => 'core.edit.state',
         'notification.requeue'     => 'jsm.subscription.manage',
+        'receipt.download'        => 'core.manage',
+        'receipt.resend'          => 'jsm.payment.approve',
         'automation.run'           => 'jsm.subscription.manage',
     ];
 
