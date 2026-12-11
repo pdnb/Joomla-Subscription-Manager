@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.6.0] - 2026-12-11 (Phase 7: reports, exports and release)
+
+### Added
+- **Reports page** (*Subscription Manager → Reports*, needs *View Reports*): revenue per currency (paid,
+  refunded, net) for any period of whole days in the site time zone, by day or by month, by plan and by
+  payment method; refunds made in the period; payments by status; subscription movements (activated,
+  renewed, upgraded, downgraded, cancelled, grace, expired, suspended) and current subscriptions per plan;
+  member figures (all, with access, suspended, new, paying).
+- **CSV exports** of revenue by period, plan and method, and of payments, refunds, orders and subscriptions for
+  the period. They need *View Reports* and *Export Data*, are POST with a CSRF token, audited as
+  `report.export` before any data is sent, UTF-8 with BOM, protected against formula injection, sent as
+  `no-store` attachments, and streamed 1,000 rows at a time.
+- `ReportService` (`Services::get()->reports()`): one revenue definition shared with the dashboard, money
+  summed in integer minor units, date ranges validated and converted from the site time zone to UTC.
+- Tests: `ReportServiceTest` (10), `ManifestTest` (7: all 8 manifests, package contents, native plugins,
+  schema version, installer gates), `LanguageTest::testEveryLiteralKeyIsDefined`; live test step for reports
+  and exports (20 checks, including forged and token-less requests).
+- [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+
+### Changed
+- Version 1.6.0 for the package, component and all six plugins; `sql/updates/mysql/1.6.0.sql` records the
+  schema version (no schema change).
+- 17 admin menu entries (new *Reports*).
+
+### Fixed
+- The install test's HTTP checks reported status 0 on PHP 8.3 (`$http_response_header` fallback); they now
+  read headers with `stream_get_meta_data()` and pass on PHP 8.3 and 8.5.
+
+### Verified
+- Clean install on a freshly installed Joomla 6.2.2 (150 install-test checks, 202 live checks), real upgrade
+  from 1.5.0 on Joomla 6.0.3 (153 and 202), PHPUnit 289 tests on PHP 8.3 and 8.5, PHPStan level 6.
 ## [1.5.0] - 2026-12-11 (Phase 6: renewals, scheduled tasks and notifications)
 
 ### Added

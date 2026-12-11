@@ -19,6 +19,7 @@ final class AclTest extends TestCase
     public function testExportRequiresExportPermission(): void
     {
         self::assertSame('jsm.export', Acl::actionFor('members.export'));
+        self::assertSame('jsm.export', Acl::actionFor('reports.export'));
     }
 
     public function testPaymentTasksRequirePaymentPermissions(): void

@@ -1,11 +1,12 @@
 # Joomla 6 Compatibility Constraints
 
-Verified on 2026-12-10 against local Joomla source trees (read-only):
+Verified on 2026-12-10 against local Joomla source trees (read-only), and re-verified for 1.6.0 on 2026-12-11:
 
 | Reference install | Version |
 |---|---|
 | Laragon `asianpa-j6` | 6.2.2 (primary API reference) |
-| Laragon `joomla` | 6.0.3 (not yet configured, candidate install-test site) |
+| Laragon `joomla` (`joomla.test`) | 6.0.3 (install, upgrade and live test site) |
+| `jsm-clean` (`jsm-clean.test`) | 6.2.2, installed fresh from the official package for the 1.6.0 release test |
 
 Each item below was confirmed in the actual source, not assumed from Joomla 5.
 
@@ -69,6 +70,21 @@ registered through `MailTemplate::createTemplate()` at install time (Phase 6) in
   the file named after the installed version must exist (`1.0.0.sql`) so Joomla records the schema version.
 * **No uninstall SQL is shipped.** Joomla would run it automatically on uninstall, which would destroy
   financial history. Tables are kept; destructive cleanup is a separate, documented admin action.
+
+## 1.6.0 release verification
+
+| Check | How | Result |
+|---|---|---|
+| Joomla 6.2.2, fresh site | Clean install of `pkg_jsm.zip`, upgrade probe, uninstall, reinstall; full live test | ✅ 150 + 202 checks |
+| Joomla 6.0.3 | Real upgrade from 1.5.0; full live test | ✅ 153 + 202 checks |
+| PHP 8.3.13 (Joomla 6 minimum) and 8.5.13 | PHPUnit, install test | ✅ both |
+| Classes, methods and signatures | PHPStan level 6 resolving every Joomla class against the 6.2.2 source | ✅ no errors |
+| Manifests | `ManifestTest` (structure) and the installed `#__extensions` rows (8 extensions at 1.6.0, linked to the package) | ✅ |
+| Joomla 7 | `script.php` refuses Joomla ≥ 7.0 until it is tested | by design |
+
+Known deprecations kept deliberately: the admin models report form errors with `setError()`
+(`LegacyErrorHandlingTrait`, "will be removed in 7.0") because Joomla 6.2's own `FormController` still reads
+them with `getError()`/`getErrors()`. Replace both together when targeting Joomla 7.
 
 ## Environment notes for this workstation
 

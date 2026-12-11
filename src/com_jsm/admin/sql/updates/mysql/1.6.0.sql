@@ -1,0 +1,2 @@
+-- 1.6.0 adds administrator reports and CSV exports. They only read existing tables: no schema change.
+-- The file exists so that #__schemas records 1.6.0 (Joomla updates the schema version even when a file has no queries).

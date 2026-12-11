@@ -254,6 +254,29 @@ immediately; the result appears in *Recent runs*. If a routine says *Not schedul
 **System → Scheduled Tasks** (see [CONFIGURATION.md](CONFIGURATION.md#scheduled-tasks)). The page also lists
 recent automatic charge attempts.
 
+## Reports
+
+**Subscription Manager → Reports** (needs *View Reports*). Pick a period (*From* and *To* are whole days in
+the site time zone, both included, up to ten years) and group by day or month.
+
+* **Revenue** is money actually received: paid payments dated by when they were paid. *Paid* is the amount
+  paid, *Refunded* the part of those payments refunded so far, *Net revenue* the difference. Net revenue
+  matches the dashboard. Each currency has its own line; currencies are never added together.
+* **Refunds made in this period** counts refunds by the date they were made, so a January refund of a
+  December payment lowers December's net revenue and appears in January's refunds.
+* **Revenue by plan** uses the plan sold on the order (its title at the time of sale if the plan was renamed
+  or deleted). **Revenue by payment method** groups by the payment plugin.
+* **Payments by status** counts every payment created in the period, including failed and abandoned ones.
+* **Subscriptions** shows the lifecycle events recorded in the period, and a snapshot of current active, grace,
+  auto-renewing and pending subscriptions per plan.
+* **Members**: all members, members with access now, suspended now, new in the period, and members who paid
+  in the period.
+
+**Export CSV** (needs *View Reports* and *Export Data*) downloads the report or its detail rows: revenue by
+period, by plan or by method, payments, refunds, orders (created in the period) and subscriptions (that
+overlapped the period). Dates in the files are UTC (columns end in `_utc`), amounts are plain decimals in the
+row's currency. Every export is recorded in the audit log with the period and the type.
+
 ## Permissions
 
 Set them in **Options → Permissions** (or on a category). The relevant ones in this release:
@@ -264,10 +287,11 @@ Set them in **Options → Permissions** (or on a category). The relevant ones in
 | Create / Edit / Edit State / Delete | Plan, coupon, access rule and download management |
 | Manage Subscriptions (`jsm.subscription.manage`) | Suspend, resume and cancel subscriptions; cancel unpaid orders; run maintenance |
 | Manage Members (`jsm.member.manage`) | Add and edit members, suspend, reactivate |
-| Export Data (`jsm.export`) | Member CSV export |
+| View Reports (`jsm.reports.view`) | Open the Reports page |
+| Export Data (`jsm.export`) | Member CSV export; report exports also need *View Reports* |
 | Approve Payments (`jsm.payment.approve`) | View slips, approve or reject manual payments, check provider status |
 | Record Refunds (`jsm.payment.refund`) | Refund payments |
 | Bypass Content Restrictions (`jsm.access.bypass`) | Read protected content and download protected files without a subscription (editors, support). Super Users always can |
 
-The *Manage Members*, *Manage Subscriptions*, *Export Data*, *Approve Payments*, *Record Refunds* and *Bypass Content Restrictions* permissions are not
+The *Manage Members*, *Manage Subscriptions*, *View Reports*, *Export Data*, *Approve Payments*, *Record Refunds* and *Bypass Content Restrictions* permissions are not
 granted to any group by default except Super Users. Grant them explicitly.

@@ -197,6 +197,16 @@ Admin "Run now" ─ AutomationController ─────────────
   recipient's address, language and time zone and all tags at that moment; `JoomlaMailSender` later renders
   the com_mails template in that language (falling back to the site language) with all tags escaped for HTML.
 
+## Phase 7 reports layer
+
+* **`ReportService`** reads only. Each figure is one grouped SQL query on the live tables, except revenue by
+  period, which reads the paid payments of the range and buckets them in PHP by local day or month (MySQL
+  time zone tables can't be assumed on shared hosts). Money is summed as integer minor units.
+* **Exports** are generators: rows are read 1000 at a time with keyset pagination, so memory stays flat.
+  `ReportsController::export` checks token, permissions, type and dates, audits, then streams `CsvCell` lines.
+* **Date ranges**: the administrator picks local dates; `ReportService::range()` turns them into a half-open
+  UTC `DateRange` matching how every datetime is stored.
+
 ## ACL actions (`access.xml`)
 
 Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscription.manage`, `jsm.member.manage`,
@@ -212,4 +222,4 @@ Core actions plus: `jsm.payment.approve`, `jsm.payment.refund`, `jsm.subscriptio
 | 4 ✅ | `PaymentGatewayInterface`, bank / PromptPay / gateway (Stripe Checkout) plugins, verified callbacks, signed webhooks with replay protection and idempotency, slip storage, refunds, admin payments / methods / webhook events, member payment pages |
 | 5 ✅ | `SubscriptionAccessService`, access rules for articles, categories, menu items and modules, content plugin, system route guard, protected downloads with private storage and logs, cache isolation |
 | 6 ✅ | Task plugin with 8 routines, task runner and history, manual vs automatic renewal, off-session charging with retry policy, notification queue with com_mails templates, admin Notifications and Automation |
-| 7 | Reports, CSV, full test pass, docs, release ZIP |
+| 7 ✅ | Reports and revenue, CSV exports, manifest and language tests, install test on PHP 8.3, clean-site install on Joomla 6.2.2, upgrade from 1.5.0, release checklist |

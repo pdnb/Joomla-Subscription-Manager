@@ -260,6 +260,11 @@ final class ServiceFactory
         return new MemberPortalService($this->db);
     }
 
+    public function reports(): ReportService
+    {
+        return new ReportService($this->db);
+    }
+
     public function dashboardStats(\DateTimeZone $siteZone): DashboardStatsService
     {
         return new DashboardStatsService($this->db, $this->clock, $siteZone);

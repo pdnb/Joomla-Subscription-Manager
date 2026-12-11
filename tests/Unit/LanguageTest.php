@@ -38,6 +38,45 @@ final class LanguageTest extends TestCase
         }
     }
 
+    /**
+     * Every literal key in component code and manifests is defined (admin code may run on the site, e.g. the
+     * access gate, so a key counts when either side or the .sys file has it). Controller/model $text_prefix
+     * values are prefixes, not keys.
+     */
+    public function testEveryLiteralKeyIsDefined(): void
+    {
+        $known = array_flip(array_merge(
+            self::keys('admin/language/en-GB/com_jsm.ini'),
+            self::keys('admin/language/en-GB/com_jsm.sys.ini'),
+            self::keys('site/language/en-GB/com_jsm.ini')
+        ));
+        $missing = [];
+        $files   = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(self::ROOT, \FilesystemIterator::SKIP_DOTS));
+
+        foreach ($files as $file) {
+            if (!\in_array($file->getExtension(), ['php', 'xml'], true)) {
+                continue;
+            }
+
+            foreach (file($file->getPathname()) ?: [] as $line) {
+                if (str_contains($line, 'text_prefix')) {
+                    continue;
+                }
+
+                // A key directly followed by "_' ." or "' ." is a prefix that code completes.
+                preg_match_all("/\\b(COM_JSM_[A-Z0-9_]*[A-Z0-9])\\b(?!_?['\"]\\s*\\.)/", $line, $m);
+
+                foreach ($m[1] as $key) {
+                    if (!isset($known[$key])) {
+                        $missing[] = basename($file->getPathname()) . ': ' . $key;
+                    }
+                }
+            }
+        }
+
+        self::assertSame([], array_values(array_unique($missing)));
+    }
+
     /** @return list<string> */
     private static function keys(string $relative): array
     {

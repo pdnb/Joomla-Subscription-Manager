@@ -748,6 +748,44 @@ try {
     check((int) $one("SELECT COUNT(*) FROM {$p}jsm_downloads WHERE id = {$p5['download']}") === 1 && is_file($stored), 'download with history cannot be deleted');
 
     // -------------------------------------------------------------------------------------------------
+    step('Reports and CSV exports (Phase 7)');
+    // A few days either side of today, so the range holds this run's payments whatever the site time zone is.
+    $from    = gmdate('Y-m-d', time() - 2 * 86400);
+    $to      = gmdate('Y-m-d', time() + 2 * 86400);
+    $reports = $su->request('administrator/index.php?option=com_jsm&view=reports&from=' . $from . '&to=' . $to . '&granularity=day');
+    check($reports['status'] === 200 && str_contains($reports['body'], 'Net revenue') && str_contains($reports['body'], 'task=reports.export'), 'super user sees the reports page with export buttons');
+    $paidNet = (string) $one("SELECT SUM(amount - refunded_amount) FROM {$p}jsm_payments WHERE status IN ('succeeded', 'partially_refunded', 'refunded') AND paid_at >= '{$from} 00:00:00' - INTERVAL 1 DAY");
+    check($paidNet !== '' && $paidNet !== '0.00', 'this run produced paid revenue', $paidNet);
+
+    $repToken = Browser::token($reports['body']);
+    $export   = static fn (Browser $b, array $post): array => $b->request('administrator/index.php?option=com_jsm', ['task' => 'reports.export'] + $post);
+    $csv      = $export($su, ['type' => 'payments', 'from' => $from, 'to' => $to, 'granularity' => 'day', $repToken => 1]);
+    check(str_contains($csv['headers'], 'text/csv') && str_starts_with($csv['body'], "\xEF\xBB\xBFpayment_number,"), 'payments CSV export with BOM and header');
+    check(str_contains($csv['body'], (string) ($pay['payment_number'] ?? '?')), 'the approved payment of this run is in the export');
+    check((bool) preg_match('/Content-Disposition:[^\r\n]*attachment; filename="jsm-payments-/i', $csv['headers']) && (bool) preg_match('/Cache-Control:[^\r\n]*no-store/i', $csv['headers']), 'export is an attachment sent with no-store');
+    check(!str_contains($csv['body'], 'tok_') && !str_contains(strtolower($csv['body']), 'provider_token_ref'), 'no saved-method token column in the export');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'report.export' AND actor_id = {$ids['su']}") === 1, 'report export audited');
+
+    foreach (['revenue', 'plans', 'methods', 'refunds', 'orders', 'subscriptions'] as $type) {
+        $r = $export($su, ['type' => $type, 'from' => $from, 'to' => $to, 'granularity' => 'month', $repToken => 1]);
+        check(str_contains($r['headers'], 'text/csv') && substr_count($r['body'], "\n") >= 1, $type . ' CSV export works');
+    }
+
+    $before = (int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'report.export'");
+    check(!str_contains($export($su, ['type' => 'payments', 'from' => $from, 'to' => $to])['headers'], 'text/csv'), 'export without CSRF token refused');
+    check(!str_contains($export($su, ['type' => 'users', 'from' => $from, 'to' => $to, $repToken => 1])['headers'], 'text/csv'), 'unknown export type refused');
+    check(!str_contains($export($su, ['type' => 'payments', 'from' => "{$from}' OR '1'='1", 'to' => $to, $repToken => 1])['headers'], 'text/csv'), 'malformed date refused');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'report.export'") === $before, 'refused exports leave no audit record');
+
+    $bad = $su->request('administrator/index.php?option=com_jsm&view=reports&from=2026-02-30&to=' . $to);
+    check($bad['status'] === 200 && str_contains($bad['body'], 'YYYY-MM-DD'), 'invalid report date shows a warning and the default period');
+
+    check($mgr->request('administrator/index.php?option=com_jsm&view=reports')['status'] === 403, 'reports page returns 403 without jsm.reports.view');
+    $admList = $mgr->request('administrator/index.php?option=com_jsm&view=members');
+    $denied  = $export($mgr, ['type' => 'payments', 'from' => $from, 'to' => $to, Browser::token($admList['body']) => 1]);
+    check(!str_contains($denied['headers'], 'text/csv') && (int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'report.export' AND actor_id = {$ids['adm']}") === 0, 'forged export denied without jsm.reports.view / jsm.export');
+
+    // -------------------------------------------------------------------------------------------------
     step('Joomla user deletion (plg_system_jsm)');
     $userList = $su->request('administrator/index.php?option=com_users&view=users');
     $su->request('administrator/index.php?option=com_users&view=users', ['task' => 'users.delete', 'cid' => [$ids['reg']], 'boxchecked' => 1, Browser::token($userList['body']) => 1]);

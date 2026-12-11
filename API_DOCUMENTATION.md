@@ -1,4 +1,4 @@
-# API Documentation (v1.5.0)
+# API Documentation (v1.6.0)
 
 JSM has no public REST API. Its integration points are the payment webhook endpoint, the payment return
 page, a plugin event for payment gateways, and the PHP services inside the component.
@@ -156,6 +156,7 @@ the routine failed; the log line carries the counts.
 | `notifications()` → `NotificationService` | `subscriptionEvent(NotificationEvent, $subId, $dedupe, $tags, $dateTags)`, `orderEvent()`, `paymentEvent()`, `adminSubscriptionEvent($orderId)`, `send()`, `retryFailed()`, `requeue($id)`, `get()`, `forRelated($type, $id)`, static `backoffMinutes($attempt)` |
 | `automation()` → `AutomationService` | `run($routine, ?$batch, $trigger)` → `{run_id, status, summary, error}`; `ROUTINES` |
 | `taskRunner()` → `TaskRunner` | `run($routine, $trigger, Closure)`, `lastRuns()`, `recent()`, `prune()` |
+| `reports()` → `ReportService` (1.6.0) | static `range($from, $to, $zone)` → UTC `DateRange` for inclusive local dates, static `defaultDates($now, $zone)`; `revenue($range)`, `revenueByPeriod($range, $zone, 'day'\|'month')`, `revenueByPlan($range)`, `revenueByMethod($range)`, `refundsMade($range)`, `paymentsByStatus($range)`, `subscriptionMovement($range)`, `subscriptionsByPlan()`, `members($range)`; `export($type, $range, $zone, $granularity)` → generator of rows, header first, for the types in `EXPORTS` |
 | `downloads()` → `DownloadService` | `get()`, `save($input, ?$file, $actorId, $id)`, `delete()`, `listForUser($userId, $bypass)`, `authorize($token, $userId, $bypass, $ip, $userAgent)`, `logs()` |
 
 `reconcile()` and `applyVerification()` return `fulfilled`, `already`, `unapplied`, `late`, `mismatch` or

@@ -97,12 +97,32 @@ function rcopy(string $from, string $to): void
     }
 }
 
+/**
+ * One HTTP request through the stream wrapper. Headers come from stream_get_meta_data(), which works the same on
+ * PHP 8.3 and 8.4+ ($http_response_header is only filled when named literally, and is deprecated in 8.5).
+ *
+ * @param array<string, mixed> $http stream context "http" options
+ * @return array{0: string, 1: list<string>} body, response headers (status line first)
+ */
+function fetch(string $url, array $http): array
+{
+    $fh = @fopen($url, 'r', false, stream_context_create(['http' => $http + ['follow_location' => 0, 'ignore_errors' => true, 'timeout' => 20]]));
+
+    if ($fh === false) {
+        return ['', []];
+    }
+
+    $headers = stream_get_meta_data($fh)['wrapper_data'] ?? [];
+    $body    = (string) stream_get_contents($fh);
+    fclose($fh);
+
+    return [$body, array_values(array_filter($headers, 'is_string'))];
+}
+
 /** @return array{0:int,1:string,2:string} */
 function httpStatus(string $url): array
 {
-    $ctx = stream_context_create(['http' => ['method' => 'GET', 'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 20]]);
-    @file_get_contents($url, false, $ctx);
-    $headers = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : get_defined_vars()['http_response_header'];
+    [, $headers] = fetch($url, ['method' => 'GET']);
     $status  = isset($headers[0]) && preg_match('/\s(\d{3})\s?/', $headers[0], $m) ? (int) $m[1] : 0;
     $loc     = '';
     $cache   = '';
@@ -127,9 +147,7 @@ function httpStatus(string $url): array
  */
 function httpPost(string $url, string $body, array $headers = []): array
 {
-    $ctx  = stream_context_create(['http' => ['method' => 'POST', 'header' => implode("\r\n", array_merge(['Content-Type: application/json'], $headers)), 'content' => $body, 'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 20]]);
-    $resp = (string) @file_get_contents($url, false, $ctx);
-    $head = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : get_defined_vars()['http_response_header'];
+    [$resp, $head] = fetch($url, ['method' => 'POST', 'header' => implode("\r\n", array_merge(['Content-Type: application/json'], $headers)), 'content' => $body]);
 
     return ['status' => isset($head[0]) && preg_match('/\s(\d{3})\s?/', $head[0], $m) ? (int) $m[1] : 0, 'body' => $resp];
 }
@@ -144,9 +162,7 @@ function httpGet(string $base, string $url): array
     $hops = [];
 
     for ($i = 0; $i < 5; $i++) {
-        $ctx  = stream_context_create(['http' => ['method' => 'GET', 'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 20]]);
-        $body = (string) @file_get_contents($url, false, $ctx);
-        $headers = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : get_defined_vars()['http_response_header'];
+        [$body, $headers] = fetch($url, ['method' => 'GET']);
         $status  = isset($headers[0]) && preg_match('/\s(\d{3})\s?/', $headers[0], $m) ? (int) $m[1] : 0;
         $hops[]  = $status . ' ' . $url;
         $loc     = '';
@@ -233,7 +249,7 @@ check($jsmTables() === 22, '22 #__jsm_* tables', (string) $jsmTables());
 check((int) $one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%' AND (ENGINE <> 'InnoDB' OR TABLE_COLLATION NOT LIKE 'utf8mb4%')") === 0, 'all tables InnoDB + utf8mb4');
 check((int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%'") === 25, '25 foreign keys');
 check($schema() === $version, 'schema version recorded', (string) $schema());
-check($menus() === 16, '16 admin menu entries', (string) $menus());
+check($menus() === 17, '17 admin menu entries', (string) $menus());
 check((int) $one("SELECT COUNT(*) FROM {$p}assets WHERE name = 'com_jsm'") === 1, 'ACL asset created');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plg_system_jsm installed and enabled');
 check($hasIndex('jsm_plans', 'idx_catalog'), 'plan catalogue index present');
@@ -434,7 +450,7 @@ check($code === 0, 'upgrade installer reports success', $code === 0 ? '' : $out)
 check($schema() === $probeVersion, 'schema advanced to ' . $probeVersion, (string) $schema());
 check((int) $one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}jsm_audit_logs' AND INDEX_NAME = 'idx_install_probe'") > 0, 'update SQL applied');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'existing data kept across upgrade');
-check($menus() === 16, 'menu entries not duplicated', (string) $menus());
+check($menus() === 17, 'menu entries not duplicated', (string) $menus());
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 0, 'upgrade keeps an administrator-disabled plugin disabled');
 
 // ---------------------------------------------------------------------------

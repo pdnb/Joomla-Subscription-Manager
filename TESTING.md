@@ -12,6 +12,43 @@ The integration tests create and drop the MySQL database named in `JSM_TEST_DB_N
 For safety, that name **must end in `_test`**. The tests load the real `install.mysql.utf8.sql` and use a
 minimal `jt_users`, `jt_categories` (nested set), `jt_content`, `jt_menu`, `jt_modules` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
 
+## Phase 7 coverage
+
+| Area | Tests |
+|---|---|
+| Inclusive local dates → UTC range; impossible dates, reversed ranges, SQL in a date and ranges over ten years refused; default period | `ReportServiceTest::testRangeIsInclusiveLocalDaysInUtc` |
+| Revenue is net of refunds, per currency, dated by `paid_at` in the site zone (a payment at 18:00 UTC on 31 Dec counts for January in Bangkok); failed payments are not revenue; the dashboard agrees | `testRevenueIsNetOfRefundsPerCurrencyAndDatedInTheSiteZone` |
+| Revenue by day and month fills every period of the range for each currency; unknown grouping refused | `testRevenueByPeriodFillsEveryPeriod` |
+| Revenue by plan and by method; refunds dated when made, not when paid; payments by status include failed ones | `testRevenueByPlanMethodRefundsAndPaymentStatus` |
+| Subscription movements, current subscriptions per plan, member figures | `testSubscriptionAndMemberFigures` |
+| Every export has a header and rows of the header's width, only rows of the range, no token column; unknown type refused | `testExportsHaveAHeaderAndOnlyRowsOfTheRange` |
+| A user named `=HYPERLINK(…)` is exported as text; no cell starts with a formula character | `testExportedCellsCannotRunAsFormulas` |
+| Export controller: token, both permissions, audit | `testExportTypesAreAFixedList`, `AclTest` |
+| 2,105 payments exported through keyset paging with none lost or repeated | `testLargeExportsArePagedWithoutLosingRows` |
+| Money summed exactly in minor units | `testMoneyHelpersAreExact` |
+| All 8 manifests well-formed, one version, `method="upgrade"`, GPL; package lists exactly the extensions that exist; plugins native (namespace, `services/provider.php`, `plugin` attribute = element); every listed file, folder and language file exists (en-GB and th-TH); every submenu view has a view class; newest update SQL = manifest version; no `ENUM`; installer PHP/Joomla gates match composer | `ManifestTest` |
+| Every literal language key in component code and manifests is defined | `LanguageTest::testEveryLiteralKeyIsDefined` |
+| Reports page and exports over HTTP (see the live test table) | `tests/Live/acl-test.php` |
+
+Phase 7 totals: **289 tests, 1696 assertions**, all passing on PHP 8.5.13 and 8.3.13; PHPStan level 6 clean
+against the Joomla 6.2.2 source.
+
+## Release verification (1.6.0, 2026-12-11)
+
+| Site | Run | Result |
+|---|---|---|
+| **Fresh Joomla 6.2.2** (official full package, SHA-256 checked against the release notes, installed with `installation/joomla.php install` into an empty database, served by nginx, mail routed to a local sink) | `install-test.php` clean install of `dist/pkg_jsm.zip`, then upgrade probe, uninstall and reinstall | **150 passed, 0 failed** |
+| same | `acl-test.php` | **202 passed, 0 failed**, no mail sent |
+| same | Extension records after the run | `pkg_jsm`, `com_jsm` and 6 plugins at 1.6.0, enabled, linked to the package; schema 1.6.0 |
+| Joomla 6.0.3 (`joomla.test`) | `install-test.php --reset --from=pkg_jsm_1.5.0.zip` (real 1.5.0 → 1.6.0 upgrade), with PHP 8.3.13 and with PHP 8.5.13 | **153 passed, 0 failed** each |
+| same | `acl-test.php` | **202 passed, 0 failed** |
+
+The install test's HTTP helper read response headers through `$http_response_header`, which PHP fills only
+when a function names it literally; on PHP 8.3 every HTTP check therefore saw status 0. It now uses
+`stream_get_meta_data()`, which works on 8.3 and 8.4+ alike, and the test passes on both.
+
+The PHP built-in web server is not suitable for these tests: Joomla computes a doubled `/index.php/index.php/`
+base under it, for core pages as well. Use a real web server.
 ## Phase 6 coverage
 
 | Area | Tests |
@@ -126,7 +163,7 @@ The script drives the Joomla CLI and checks the database, the deployed files and
 1. Build `pkg_jsm.zip`.
 2. With `--reset`: uninstall, then **drop every `#__jsm_*` table**. Use this on a disposable test site only.
 3. Clean install (or upgrade over existing tables): extension rows enabled, 22 InnoDB/utf8mb4 tables, 25
-   FKs, schema version, 16 admin menu entries, the task plugin and 15 JSM mail templates (1.5.0), the 1.2.0 `pending_plan_id` column and its FK, ACL asset, `plg_system_jsm` installed and enabled, the
+   FKs, schema version, 17 admin menu entries (1.6.0), the task plugin and 15 JSM mail templates (1.5.0), the 1.2.0 `pending_plan_id` column and its FK, ACL asset, `plg_system_jsm` installed and enabled, the
    `idx_catalog` index, admin, site and plugin files including th-TH, and Web Asset registry entries.
 4. HTTP: a guest opening the member page is redirected (via Joomla's SEF redirect) to the login with a
    return URL, and an unknown view returns 404.
@@ -177,10 +214,11 @@ removes everything it created (users, members, plans, audit rows). Use a disposa
 | Billing (Phase 3) | Coupon created through the admin form; checkout shows the server-computed price with `no-store`; order without a CSRF token rejected; forged `total`, `price`, `discount`, `status` and `user_id` ignored; the order stays pending and grants no membership; the coupon use is reserved; a second member gets 404 for the order and can't cancel, renew or cancel the subscription; an Administrator without *Manage Subscriptions* sees no lifecycle or maintenance controls and forged requests change nothing; the order page has no task besides cancel; the Super User sees the order in the list, the lifecycle form carries the version, and a maintenance run is audited; the member cancels their own unpaid order and the coupon is released; a free trial activates immediately; the member schedules and withdraws a cancellation |
 | Access control (Phase 5) | Test articles, a category, a menu item and a module are created; the Super User adds the rules through the admin form (a rule redirecting to another site is refused; a Manager can't add one). Article in preview: guest and non-subscriber see introduction and notice, subscriber reads all; no leak through `tmpl=component&print=1`, `layout=edit`, `format=json/raw/feed`, the home page, the featured RSS feed (placeholder, no marker in links) or the Web Services API; Super User bypass. Category in full: guest to login, non-subscriber to plans, subscriber sees the listing; blog layout, RSS and Atom refused; article inherits the rule even with a wrong `catid`. Menu item hidden from guests and non-subscribers; its destination refused by Itemid, by query without Itemid and with the home Itemid. Module hidden. Page cache enabled: a guest after a subscriber gets no member content. Download uploaded through the admin form: stored outside the web root under a random name with checksum; subscriber downloads (attachment, octet-stream, `nosniff`, `no-store`); link without CSRF token, another member's request (IDOR, logged), guest, forged token and a path in the token refused; past end date and expired status lock articles, module, category and download at once, access returns when current again; limit of 2 enforced; every attempt logged; a download with history can't be deleted. All fixtures removed afterwards |
 | Renewal and notifications (Phase 6) | The bank-transfer flow queued payment pending, confirmed and activation e-mails for the member's address (none sent during the request, no duplicate after a second approval). Notifications page lists them and links to Mail Templates. An Administrator without *Manage Subscriptions* sees no *Send again* or *Run now*, and forged requests change nothing; *Send again* without a token is refused; the Super User's *Send again* re-queues with fresh attempts and is audited. Automation page lists the routines and offers 8 *Run now* forms; an unknown routine is refused; *Run now* is recorded with trigger `admin`; the subscription page shows its e-mails. Nothing is sent: rows are skipped afterwards and removed |
+| Reports and CSV exports (Phase 7) | The Super User sees the Reports page with export buttons; the payments export has a BOM and header, contains the payment approved in this run, is an `attachment` with `no-store`, has no token column, and is audited; the six other exports work; exports without a token, of an unknown type or with a malformed date are refused and leave no audit record; an invalid date on the page shows a warning and the default period. An Administrator without *View Reports* gets 403 on the page, and a forged export is refused and not audited |
 | Joomla user deletion via com_users | Member row kept, flagged `user_deleted`, audited (plugin) |
 | Every page fetched | No PHP warning, notice or deprecation in the HTML (the site runs with error reporting `maximum`) |
 
-Last run (2026-12-11, after the Phase 5 install test): **166 passed, 0 failed**. Set `JSM_DUMP=<directory>` to keep
+Last run (2026-12-11, 1.6.0, on the fresh Joomla 6.2.2 site and on Joomla 6.0.3): **202 passed, 0 failed** on each. Set `JSM_DUMP=<directory>` to keep
 every HTTP response of a run for debugging.
 
 Phase 3 browser check: the plan page's Subscribe / Start free trial button and the checkout page (trial

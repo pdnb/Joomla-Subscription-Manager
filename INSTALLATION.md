@@ -53,6 +53,11 @@ scheduled tasks after upgrading. A reinstall over tables retained from 1.4.0 cre
 columns. Verified as a real 1.4.0 → 1.5.0 upgrade on the local Joomla 6.0.3 site, including every routine run
 through `scheduler:run`.
 
+**1.5.0 → 1.6.0** adds the Reports page and CSV exports. No schema change (`1.6.0.sql` only records the
+version); one new admin menu entry. Grant *View Reports* (and *Export Data* for exports) to the groups that
+need them. Verified as a real 1.5.0 → 1.6.0 upgrade on the local Joomla 6.0.3 site, and as a clean install on a
+freshly installed Joomla 6.2.2 site.
+
 ## Uninstall: data is retained
 
 Uninstalling the package removes code, menus and options, but **it does not drop any `#__jsm_*` table**. JSM

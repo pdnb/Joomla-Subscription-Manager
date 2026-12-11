@@ -4,7 +4,7 @@ A Joomla 6 extension package for memberships, subscription plans, billing, payme
 control. It is built on Joomla's own users, ACL, MVC, database, events, mail and Web Asset Manager, and it does
 not modify Joomla core.
 
-**Status: Phase 6 of 7 (Renewal and notifications) complete — version 1.5.0.** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+**Status: all 7 phases complete — version 1.6.0** (reports, exports and release). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
 phase plan.
 
 | Phase | Status |
@@ -15,9 +15,22 @@ phase plan.
 | 4 Payment architecture and providers | ✅ done |
 | 5 Access control and content restriction | ✅ done |
 | 6 Renewal and notifications | ✅ done |
-| 7 Reports, testing and release | planned |
+| 7 Reports, testing and release | ✅ done |
 
-## What Phase 6 delivers
+## What Phase 7 delivers
+
+* **Reports** (*Subscription Manager → Reports*, permission *View Reports*): revenue per currency with paid,
+  refunded and net amounts, by day or month, by plan and by payment method; refunds made; payments by status;
+  subscription movements (activated, renewed, upgraded, cancelled, expired, …) and current subscriptions per
+  plan; member figures. Dates are whole days in the site time zone.
+* **CSV exports** of every report and of the underlying payments, refunds, orders and subscriptions (needs
+  *View Reports* and *Export Data*): token-protected, audited, UTF-8 with BOM, formula-injection safe, read
+  in pages so large sites don't run out of memory.
+* **Release hardening**: manifest test for all 8 manifests, language-key test, install test fixed for PHP
+  8.3, the package installed and tested on a fresh Joomla 6.2.2 site and upgraded from 1.5.0 on 6.0.3, and a
+  [release checklist](RELEASE_CHECKLIST.md).
+
+## What Phase 6 delivered
 
 * **Joomla Scheduled Tasks** (new `plg_task_jsm`): expiry, grace period, renewal reminders, renewal orders,
   automatic renewal charges, payment cleanup, e-mail sending and retries. Every routine is idempotent, locked
@@ -139,6 +152,7 @@ JOOMLA6_PATH=/path/to/joomla6 vendor/bin/phpstan analyse -c phpstan.neon.dist
 [MEMBER_GUIDE](MEMBER_GUIDE.md) · [SECURITY](SECURITY.md) · [PAYMENT_INTEGRATION](PAYMENT_INTEGRATION.md) ·
 [API_DOCUMENTATION](API_DOCUMENTATION.md) ·
 [DATABASE_SCHEMA](DATABASE_SCHEMA.md) · [TESTING](TESTING.md) · [CHANGELOG](CHANGELOG.md) ·
+[RELEASE_CHECKLIST](RELEASE_CHECKLIST.md) ·
 [Compatibility](docs/COMPATIBILITY.md) · [Architecture](docs/ARCHITECTURE.md)
 
 The admin and member guides grow with each phase.

@@ -60,7 +60,8 @@ in the Joomla site timezone (**Global Configuration → Server → Website Time 
 | Manage Subscriptions | Suspend, resume and cancel subscriptions, cancel unpaid orders, run billing maintenance and routines, send e-mails again |
 | Approve Payments | **Payment officer.** Approve or reject manual payments. Every decision is written to the audit log. |
 | Record Refunds | Refund payments (through the provider, or record a manual refund) |
-| View Reports / Export Data | Reports and CSV export (member export needs *Export Data*) |
+| View Reports | Open *Subscription Manager → Reports* |
+| Export Data | Member CSV export. Report CSV exports need *View Reports* and *Export Data* |
 
 Only Super Users have the JSM-specific actions until you grant them.
 

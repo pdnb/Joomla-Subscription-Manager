@@ -5,7 +5,7 @@
 	<creationDate>2026-12</creationDate>
 	<copyright>(C) 2026 JSM Project</copyright>
 	<license>GNU General Public License version 2 or later</license>
-	<version>1.5.0</version>
+	<version>1.6.0</version>
 	<description>COM_JSM_XML_DESCRIPTION</description>
 	<namespace path="src">Jsm\Component\Jsm</namespace>
 	<scriptfile>script.php</scriptfile>
@@ -51,6 +51,7 @@
 			<menu link="option=com_jsm&amp;view=downloads" view="downloads">COM_JSM_SUBMENU_DOWNLOADS</menu>
 			<menu link="option=com_jsm&amp;view=notifications" view="notifications">COM_JSM_SUBMENU_NOTIFICATIONS</menu>
 			<menu link="option=com_jsm&amp;view=automation" view="automation">COM_JSM_SUBMENU_AUTOMATION</menu>
+			<menu link="option=com_jsm&amp;view=reports" view="reports">COM_JSM_SUBMENU_REPORTS</menu>
 			<menu link="option=com_categories&amp;extension=com_jsm" view="categories">COM_JSM_SUBMENU_PLAN_CATEGORIES</menu>
 			<menu link="option=com_config&amp;view=component&amp;component=com_jsm">COM_JSM_SUBMENU_CONFIGURATION</menu>
 		</submenu>
