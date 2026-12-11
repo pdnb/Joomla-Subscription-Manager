@@ -15,6 +15,28 @@ namespace Jsm\Component\Jsm\Administrator\Domain;
  */
 final class BillingTerms
 {
+    private const MONTH_KEYS = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+
+    /**
+     * Fixed expiry date of a year-based plan row (or order item snapshot), or null when it has none.
+     * Format with Text::sprintf($key, $day, Text::_($monthKey)); the month key is a Joomla core key (JANUARY..DECEMBER).
+     *
+     * @return array{0: string, 1: array{0: int, 1: string}}|null [language key, [day, month language key]]
+     */
+    public static function fixedEnd(object $plan): ?array
+    {
+        $type  = PlanType::tryFrom((string) ($plan->plan_type ?? ''));
+        $month = (int) ($plan->fixed_end_month ?? 0);
+        $day   = (int) ($plan->fixed_end_day ?? 0);
+        $unit  = isset($plan->interval_unit) && $plan->interval_unit !== '' ? (string) $plan->interval_unit : null;
+
+        if ($type === null || $month < 1 || $month > 12 || $day < 1 || $day > 31 || !PlanDefinition::isYearBased($type, $unit)) {
+            return null;
+        }
+
+        return ['COM_JSM_TERMS_FIXED_END', [$day, self::MONTH_KEYS[$month - 1]]];
+    }
+
     /** @return array{0: string, 1: list<int|string>} [language key, sprintf args] */
     public static function describe(object $plan): array
     {
