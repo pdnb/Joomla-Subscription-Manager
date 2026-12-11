@@ -1,4 +1,4 @@
-# Database Schema (v1.6.0)
+# Database Schema (v1.7.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -84,6 +84,7 @@ ranges on `paid_at`. Amounts are summed as integers in minor units, never as flo
 | 1.4.0 | `1.4.0.sql` | `#__jsm_downloads`, `#__jsm_download_logs` |
 | 1.5.0 | `1.5.0.sql` | `#__jsm_notifications.locked_until`, `modified`, `idx_related`; `#__jsm_charge_attempts`; `#__jsm_task_runs` |
 | 1.6.0 | `1.6.0.sql` | None (comments only). Reports read existing tables; the file makes `#__schemas` record 1.6.0 |
+| 1.7.0 | `1.7.0.sql` | Seeds the unpublished `twoctwop` row in `#__jsm_payment_methods` (2C2P plugin). No schema change |
 
 Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
 idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables; new

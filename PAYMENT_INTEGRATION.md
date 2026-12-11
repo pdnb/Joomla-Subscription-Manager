@@ -1,4 +1,4 @@
-# Payment Integration (v1.5.0)
+# Payment Integration (v1.7.0)
 
 JSM takes payments through independent Joomla plugins in the `jsmpayment` group. The component never trusts
 the browser about money: amounts come from the order, and a payment becomes *succeeded* only after a payment
@@ -10,6 +10,7 @@ answer matches the payment exactly (provider methods).
 | `plg_jsmpayment_bank` | Bank transfer + slip upload | Payment officer | Recorded by an administrator | — |
 | `plg_jsmpayment_promptpay` | PromptPay QR (EMVCo) + slip upload | Payment officer (manual verification mode) | Recorded by an administrator | — |
 | `plg_jsmpayment_gateway` | Hosted checkout (Stripe Checkout adapter) | Provider, verified by API | Through the provider API | Signed |
+| `plg_jsmpayment_twoctwop` | 2C2P hosted payment page (cards, QR, mobile banking, installments) | Provider, verified by Payment Inquiry API | Made in the 2C2P portal, recorded in JSM | Signed (JWT) |
 
 Bank transfer and PromptPay renew through JSM's **manual renewal** workflow: a renewal order is issued before
 the period ends and the member pays it like any other order. From 1.5.0 the payment gateway can also renew
@@ -171,9 +172,83 @@ Turn on **Save payment methods for automatic renewal** in the plugin (off by def
   as an *unapplied* charge audited for refund (`payment.late_success`); the closed payment is not reopened.
   Watch *Webhook Events* for failed deliveries and *Automation → Automatic charge attempts* for *Needs review*.
 
-Members who pay by bank transfer or PromptPay, or who turn auto-renew off, always renew manually.
+Members who pay by bank transfer, PromptPay or 2C2P, or who turn auto-renew off, always renew manually.
+
+## 2C2P
+
+`plg_jsmpayment_twoctwop` (added in 1.7.0) sends the payer to 2C2P's hosted payment page through the PGW
+Redirect API. 2C2P shows the cards, QR, mobile banking and installment channels enabled on your merchant
+account. It is a separate plugin, so it can be offered alongside Stripe. It is implemented from
+developer.2c2p.com over plain HTTPS, and no 2C2P SDK is bundled. It handles one-time payments only: members
+renew by paying the renewal order again.
+
+### Setup
+
+1. In the **2C2P merchant portal**, copy the **Merchant ID** and **Secret key** into the plugin
+   (**System → Plugins → JSM Payment - 2C2P**). Sandbox and production have different credentials. Set
+   **Mode** to match the credentials.
+2. **Backend notification URL.** JSM sends it with every payment, so nothing has to be entered in the portal.
+   If your account requires it, use the URL shown on *Payment Methods*:
+   `https://<your-site>/index.php?option=com_jsm&task=webhook.receive&provider=twoctwop`. The site must be
+   reachable by 2C2P over HTTPS.
+3. **Currencies.** List the ISO codes your account accepts (default `THB`). Only two-decimal currencies are
+   offered (`THB, USD, EUR, GBP, SGD, MYR, PHP, HKD, AUD, NZD, CAD, CHF, CNY`).
+4. Optionally restrict **Payment channels** (2C2P channel codes such as `CC,QR`; empty means every channel
+   on the account) and choose the **Payment page language**.
+5. Publish the method under *Payment Methods*. Try a small amount first.
+
+### What happens
+
+* **Create.** `POST /payment/4.3/paymentToken` (or `4.5`) with a JWT signed with HMAC-SHA256 using the secret
+  key. It carries:
+  * `merchantID`;
+  * `invoiceNo`, derived from the payment number: `JSM-P261211-AB12CD34` becomes `P261211AB12CD34`, because
+    2C2P accepts only letters and digits, and at most 20 characters for QR;
+  * `description`, and `amount` and `currencyCode` taken from the payment;
+  * `frontendReturnUrl` and `backendReturnUrl`;
+  * the payment and order numbers in `userDefined1` and `userDefined2`.
+
+  The answer must be signed and have `respCode` `0000`. The payer is redirected to `webPaymentUrl`.
+  `paymentExpiry` is not sent, because the 2C2P docs give no timezone for it. 2C2P's default window of
+  20 minutes applies, and JSM uses the same window.
+* **Return.** 2C2P sends the payer back with a cross-site form POST. That request carries no session cookie,
+  so it goes to a public *return bounce* (`task=return.receive`). The bounce reads only the payment number
+  from the query string, ignores the posted `paymentResponse`, changes nothing, and redirects to *Payment
+  result*. The result page asks 2C2P for the status.
+* **Verify.** `POST /payment/4.3/paymentInquiry` with `merchantID` and `invoiceNo`. The answer is signed, and
+  its merchant ID, invoice number, amount and currency must equal the stored payment. Any difference is
+  audited (`payment.verification_mismatch`) and changes nothing.
+* **Notification.** 2C2P POSTs `{"payload": "<JWT>"}` to the backend URL. JSM verifies the signature and the
+  merchant ID, then runs the same inquiry. The notification's own data is never applied. Its event id is a
+  hash of invoice number, response code and transaction reference, so 2C2P's retries are processed once.
+
+How each `respCode` is handled:
+
+| `respCode` | JSM outcome |
+|---|---|
+| `0000` | Paid (after the checks above) |
+| `0001`, `2001`, `0004`, `1001` (pending or in progress) | Pending. *Continue payment* returns to the same 2C2P page. |
+| `0003`, `4080` (cancelled, browser closed) | Failed |
+| `5009` (expired) | Expired |
+| `2002` (not found yet), declines (`4xxx`, `2003`, `9035`) and other codes | Pending until the 20-minute window plus 15 minutes of grace has passed, then Expired (`2002`) or Failed |
+| `0999` (system error), HTTP errors, unsigned answers | No change. The check is retried later. |
+
+A decline is not final while the 2C2P page is still open, because the payer can try another card or channel
+there. Closing the payment at the first decline would turn a later success into a *late success* needing a
+refund.
+
+### Refunds
+
+2C2P refunds go through a separate Payment Maintenance API that needs certificates, and JSM does not call it.
+Refund the payer in the **2C2P merchant portal**, then record the refund in JSM (**Payments → payment →
+Record refund**) with the portal's refund reference. The reference is required.
 
 ## Webhook security
+
+The controls below describe Stripe. 2C2P notifications are a JWT signed with HMAC-SHA256 using the merchant
+secret. Only `HS256` is accepted and the signature is compared in constant time. The merchant ID must match
+the configured one. 2C2P sends no timestamp or event id, so a replayed notification only re-runs the inquiry
+and cannot change anything.
 
 | Control | Implementation |
 |---|---|
@@ -186,7 +261,7 @@ Members who pay by bank transfer or PromptPay, or who turn auto-renew off, alway
 | Provider reference | The session id, PaymentIntent and refund id are stored. Lookups are by provider *and* reference. |
 | Logging | Every delivery is logged. Rejected deliveries are stored without payload or headers (only a body hash as the id). Accepted ones keep the payload and a few diagnostic headers, never the signature. |
 | Failure handling | A provider or network failure answers 500 so the provider retries; the next delivery is processed. Unknown references are logged as *ignored*. |
-| Exposure | The endpoint is the only JSM task reachable without login. It accepts POST only, at most 256 KB, and answers a minimal JSON status. |
+| Exposure | The endpoint accepts POST only, at most 256 KB, and answers a minimal JSON status. The only other JSM task reachable without login is the return bounce, which writes nothing and only redirects. |
 
 ## Refunds
 
@@ -198,6 +273,8 @@ exceed the payment minus refunds already made or pending.
   reason.
 * **Manual payments:** record a refund you have already made outside JSM (e.g. a bank transfer back), with
   its external reference. It is stored as succeeded at once.
+* **Providers without a refund API (2C2P):** refund in the provider's merchant portal, then record it in the
+  same way. The provider's refund reference is required.
 
 Refunds update `refunded_amount` and move the payment to *partially refunded* or *refunded*. A refund does
 not end the subscription; cancel it separately if access should end. Every request, result and mismatch is
@@ -211,3 +288,12 @@ implementing `PaymentGatewayInterface` (see API_DOCUMENTATION.md). To offer auto
 documentation for endpoints and signatures. If the provider cannot confirm payments, report
 `manualVerification` in `GatewayCapabilities` and return `VerificationResult::manual()`. Add a row to
 `#__jsm_payment_methods` with the plugin's element name.
+
+Two more `GatewayCapabilities` and `PaymentContext` fields exist for providers like 2C2P:
+
+* **`postReturn: true`.** Set it when the provider returns the payer with a cross-site POST. JSM then hands
+  the provider the public return bounce as its return URL.
+* **`PaymentContext::$redirectUrl` and `$expiresAt`.** They carry the stored checkout URL and payment window.
+  A provider whose status check returns no URL can still offer *Continue payment* and decide expiry itself.
+
+`plg_jsmpayment_twoctwop` is a complete example of a separate provider plugin.

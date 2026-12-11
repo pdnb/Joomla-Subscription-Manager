@@ -71,6 +71,17 @@ registered through `MailTemplate::createTemplate()` at install time (Phase 6) in
 * **No uninstall SQL is shipped.** Joomla would run it automatically on uninstall, which would destroy
   financial history. Tables are kept; destructive cleanup is a separate, documented admin action.
 
+## 1.7.0 release verification
+
+| Check | How | Result |
+|---|---|---|
+| Joomla 6.2.2, fresh site | Clean install of `pkg_jsm.zip`, upgrade probe, uninstall, reinstall; full live test | ✅ 156 + 213 checks |
+| Joomla 6.0.3 | Real upgrade from 1.6.0 (built from `c1bd13f`); full live test | ✅ 158 + 213 checks |
+| PHP 8.3 (Joomla 6 minimum) and 8.5.13 | PHPUnit, install test | ✅ both |
+| Classes, methods and signatures | PHPStan level 6 against the 6.2.2 source | ✅ no errors |
+| Manifests | `ManifestTest` and the installed `#__extensions` rows (9 extensions at 1.7.0, linked to the package) | ✅ |
+| 2C2P PGW API | Request and answer shapes from developer.2c2p.com (PGW 4.3 / 4.5), tested with a scripted HTTP client | ✅ no live 2C2P call |
+
 ## 1.6.0 release verification
 
 | Check | How | Result |

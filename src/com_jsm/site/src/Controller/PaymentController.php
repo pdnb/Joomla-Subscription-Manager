@@ -38,13 +38,19 @@ class PaymentController extends BaseController
         $orderId = $this->input->post->getInt('order_id');
 
         $this->act('index.php?option=com_jsm&view=order&id=' . $orderId, function (Buyer $buyer) use ($orderId): void {
-            $email  = (string) ($this->app->getIdentity()->email ?? '');
-            $result = Services::get()->payments()->start(
+            $email    = (string) ($this->app->getIdentity()->email ?? '');
+            $method   = $this->input->post->getCmd('method', '');
+            $payments = Services::get()->payments();
+            // A provider that posts the payer back cross-site gets the public bounce task (see ReturnController).
+            $bounce   = $payments->registry()->get($method)?->capabilities()->postReturn ?? false;
+            $result   = $payments->start(
                 $orderId,
                 $buyer->userId,
-                $this->input->post->getCmd('method', ''),
+                $method,
                 static fn (string $number): array => [
-                    self::absolute('index.php?option=com_jsm&view=paymentresult&number=' . rawurlencode($number)),
+                    self::absolute($bounce
+                        ? 'index.php?option=com_jsm&task=return.receive&number=' . rawurlencode($number)
+                        : 'index.php?option=com_jsm&view=paymentresult&number=' . rawurlencode($number)),
                     self::absolute('index.php?option=com_jsm&view=paymentresult&cancelled=1&number=' . rawurlencode($number)),
                 ],
                 $email !== '' ? $email : null

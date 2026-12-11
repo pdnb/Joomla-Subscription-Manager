@@ -12,6 +12,35 @@ The integration tests create and drop the MySQL database named in `JSM_TEST_DB_N
 For safety, that name **must end in `_test`**. The tests load the real `install.mysql.utf8.sql` and use a
 minimal `jt_users`, `jt_categories` (nested set), `jt_content`, `jt_menu`, `jt_modules` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
 
+## 1.7.0 coverage (2C2P)
+
+| Area | Tests |
+|---|---|
+| JWT round trip; wrong secret, tampered body, `alg=none` (with or without a signature), another algorithm, malformed tokens, empty secret and list payloads refused | `TwoCTwoPGatewayTest::testJwtRoundTrip`, `testJwtRejectsForgeries` |
+| Configuration errors; capabilities (hosted, webhooks, `postReturn`, no refunds or recurring; zero-decimal currencies not offered); alphanumeric invoice number of at most 20 characters | `testConfigurationErrorsAndCapabilities`, `testInvoiceNumberIsAlphanumericAndShort` |
+| Token request: signed JWT, server amount and currency, HTML-encoded description, return and notification URLs, filtered channels, locale, no `paymentExpiry`; host and version path per mode; refused, unsigned, forged or non-HTTPS answers throw | `testCreatesPaymentTokenWithServerAmount`, `testProductionHostAndVersion`, `testTokenFailuresThrow` |
+| Inquiry: paid with references and exact amount (card number not stored); every respCode outcome; declines stay pending through the window plus grace; system error, foreign merchant or invoice throw; amounts exact or null, never rounded | `testPaidInquiry`, `testInquiryOutcomes` (11 cases), `testDeclineWithinGraceStaysPending`, `testInquiryProblemsThrow`, `testAmountsAreExactOrNull`, `testPaidWithWrongAmountReportsTheReportedAmount` |
+| Notification verified and classified, same event id on retry; forged, foreign-merchant, malformed and unconfigured ones rejected; refund API not offered | `testNotificationIsVerifiedAndClassified`, `testForgedNotificationsAreRejected`, `testRefundIsNotOffered` |
+| Through the real services: paid exactly once over three identical notifications (one inquiry), checkout URL and window stored; forged notification rejected without an inquiry; wrong amount audited and not paid; decline resumable, closed only after window and grace; refund recorded only with the portal reference and without calling 2C2P | `TwoCTwoPFlowTest` (5) |
+| English/Thai parity and used keys for every plugin | `LanguageTest::testPluginLanguagesMatchAndCoverTheirCode` |
+| Guest POST to the return bounce redirected to the result page; malformed number goes to the payment list; unconfigured, forged and unknown-invoice notifications; publishing and offering the method | `tests/Live/acl-test.php` (2C2P step) |
+
+1.7.0 totals: **321 tests, 1949 assertions**, all passing on PHP 8.5.13 and 8.3.0; PHPStan level 6 clean
+against the Joomla 6.2.2 source.
+
+## Release verification (1.7.0, 2026-12-11)
+
+| Site | Run | Result |
+|---|---|---|
+| Fresh Joomla 6.2.2 (`jsm-clean.test`) | `install-test.php --reset` (clean install, upgrade probe, uninstall, reinstall) | **156 passed, 0 failed** |
+| same | `acl-test.php` | **213 passed, 0 failed** |
+| Joomla 6.0.3 (`joomla.test`) | `install-test.php --reset --from=pkg_jsm_1.6.0.zip` (built from `c1bd13f`; real 1.6.0 → 1.7.0 upgrade), with PHP 8.3.13 and with PHP 8.5.13 | **158 passed, 0 failed** each |
+| same | `acl-test.php` | **213 passed, 0 failed** |
+| both | Extension records after the runs | `pkg_jsm`, `com_jsm` and 7 plugins at 1.7.0, enabled, linked to the package; schema 1.7.0 |
+
+No real 2C2P payment is part of these runs: the adapter is tested against the documented request and answer
+shapes with a scripted HTTP client.
+
 ## Phase 7 coverage
 
 | Area | Tests |

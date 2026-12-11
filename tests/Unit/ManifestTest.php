@@ -23,6 +23,7 @@ final class ManifestTest extends TestCase
         'plg_jsmpayment_bank'      => ['jsmpayment', 'bank', 'bank.xml', 'Jsm\\Plugin\\JsmPayment\\Bank'],
         'plg_jsmpayment_promptpay' => ['jsmpayment', 'promptpay', 'promptpay.xml', 'Jsm\\Plugin\\JsmPayment\\PromptPay'],
         'plg_jsmpayment_gateway'   => ['jsmpayment', 'gateway', 'gateway.xml', 'Jsm\\Plugin\\JsmPayment\\Gateway'],
+        'plg_jsmpayment_twoctwop'  => ['jsmpayment', 'twoctwop', 'twoctwop.xml', 'Jsm\\Plugin\\JsmPayment\\TwoCTwoP'],
     ];
 
     public function testEveryXmlFileIsWellFormed(): void

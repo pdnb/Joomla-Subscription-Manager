@@ -58,6 +58,11 @@ version); one new admin menu entry. Grant *View Reports* (and *Export Data* for 
 need them. Verified as a real 1.5.0 → 1.6.0 upgrade on the local Joomla 6.0.3 site, and as a clean install on a
 freshly installed Joomla 6.2.2 site.
 
+**1.6.0 → 1.7.0** adds the *JSM Payment - 2C2P* plugin. It is installed and enabled because it is new, and its
+payment method is seeded unpublished (`1.7.0.sql`; no schema change). Enter the 2C2P merchant ID and secret
+key in the plugin, then publish the method under *Payment Methods* (see PAYMENT_INTEGRATION.md). Verified as a
+real 1.6.0 → 1.7.0 upgrade on the local Joomla 6.0.3 site, and as a clean install on Joomla 6.2.2.
+
 ## Uninstall: data is retained
 
 Uninstalling the package removes code, menus and options, but **it does not drop any `#__jsm_*` table**. JSM

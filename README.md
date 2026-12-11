@@ -4,7 +4,7 @@ A Joomla 6 extension package for memberships, subscription plans, billing, payme
 control. It is built on Joomla's own users, ACL, MVC, database, events, mail and Web Asset Manager, and it does
 not modify Joomla core.
 
-**Status: all 7 phases complete — version 1.6.0** (reports, exports and release). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+**Status: all 7 phases complete — version 1.7.0** (2C2P payments). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
 phase plan.
 
 | Phase | Status |
@@ -16,6 +16,14 @@ phase plan.
 | 5 Access control and content restriction | ✅ done |
 | 6 Renewal and notifications | ✅ done |
 | 7 Reports, testing and release | ✅ done |
+
+## What 1.7.0 adds
+
+* **2C2P payments** (`plg_jsmpayment_twoctwop`): the payer pays on 2C2P's hosted page by card, QR, mobile
+  banking or installments. JSM confirms the payment through 2C2P's signed backend notification and the
+  Payment Inquiry API, checking the merchant, invoice, amount and currency. It can be offered alongside Stripe.
+  It handles one-time payments; refunds are made in the 2C2P portal and recorded in JSM with their reference.
+  See [PAYMENT_INTEGRATION](PAYMENT_INTEGRATION.md#2c2p).
 
 ## What Phase 7 delivers
 

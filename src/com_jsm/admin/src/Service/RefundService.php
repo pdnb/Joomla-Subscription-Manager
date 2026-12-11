@@ -31,6 +31,8 @@ use Joomla\Database\ParameterType;
  *   refund webhook) settles it.
  * - Manual methods: the administrator records a refund made outside JSM (bank transfer back); it is stored as
  *   succeeded immediately with the administrator, reason and external reference.
+ * - Hosted providers without a refund API (2C2P): the same, but the refund is made in the provider's merchant
+ *   portal and its reference is required.
  *
  * Refunds do not change the subscription; cancel it separately if access should end.
  */
@@ -71,12 +73,17 @@ final class RefundService
         $gateway  = $this->payments->registry()->get((string) $payment->provider);
         $viaApi   = $gateway !== null && $gateway->capabilities()->refunds;
         $manual   = $this->payments->isManual($payment);
+        $external = mb_substr(trim($externalReference), 0, 191);
 
-        if (!$viaApi && !$manual) {
+        if (!$viaApi && !$manual && $gateway === null) {
             throw new StateConflictException('COM_JSM_ERROR_REFUND_UNSUPPORTED');
         }
 
-        $external = mb_substr(trim($externalReference), 0, 191);
+        // A hosted provider without a refund API (2C2P): the refund is made in its merchant portal and only
+        // recorded here, so its reference is what ties the two together.
+        if (!$viaApi && !$manual && $external === '') {
+            throw new ValidationException(['external_reference' => 'COM_JSM_ERROR_REFUND_REFERENCE_REQUIRED']);
+        }
 
         $transactionId = $this->tx->run(function () use ($paymentId, $money, $reason, $adminId, $viaApi, $external): int {
             $payment = $this->tx->lock('#__jsm_payments', $paymentId) ?? throw new NotFoundException('COM_JSM_ERROR_PAYMENT_NOT_FOUND');
