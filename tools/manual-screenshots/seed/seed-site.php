@@ -189,9 +189,13 @@ $items = [
     ['My Payments', 'my-payments', 'index.php?option=com_jsm&view=payments', 2],
     ['Billing Profile', 'billing-profile', 'index.php?option=com_jsm&view=profile', 2],
     ['Your Profile', 'your-profile', 'index.php?option=com_users&view=profile', 2],
+    // Hidden from navigation. Without a Registration menu item Joomla renders the login module's
+    // "Create an account" page with the Home item's settings, so its heading reads "Home".
+    ['Create an account', 'create-an-account', 'index.php?option=com_users&view=registration', 1, '{"menu_show":0}'],
 ];
 $usersCid = (int) $db->setQuery("SELECT extension_id FROM {$p}extensions WHERE element = 'com_users' AND type = 'component'")->loadResult();
-foreach ($items as [$title, $alias, $link, $access]) {
+foreach ($items as $item) {
+    [$title, $alias, $link, $access, $params] = $item + [4 => '{}'];
     if ((int) $db->setQuery("SELECT COUNT(*) FROM {$p}menu WHERE alias = " . $db->quote($alias) . ' AND client_id = 0')->loadResult()) {
         continue;
     }
@@ -200,7 +204,7 @@ foreach ($items as [$title, $alias, $link, $access]) {
     $m->bind([
         'menutype' => 'mainmenu', 'title' => $title, 'alias' => $alias, 'link' => $link, 'type' => 'component', 'published' => 1,
         'parent_id' => 1, 'component_id' => str_contains($link, 'com_users') ? $usersCid : $cid, 'access' => $access, 'language' => '*',
-        'params' => '{}', 'client_id' => 0, 'home' => 0, 'img' => '', 'browserNav' => 0,
+        'params' => $params, 'client_id' => 0, 'home' => 0, 'img' => '', 'browserNav' => 0,
     ]);
     ($m->check() && $m->store()) || throw new RuntimeException($m->getError());
     echo "menu $title\n";
