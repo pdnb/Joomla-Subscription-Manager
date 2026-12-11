@@ -63,6 +63,19 @@ final class PaymentServiceTest extends PaymentTestCase
         $payments->approve((int) $payment->id, 900, 'again', '300.00');
     }
 
+    /** Admin payment lists name the payment method by its title, not by the plugin element (e.g. "twoctwop"). */
+    public function testAdminPaymentListsNameTheMethodByTitle(): void
+    {
+        [$uid, $orderId] = $this->pendingOrder();
+        $this->startPayment($orderId, $uid, 'bank');
+        $title    = (string) self::$db->setQuery("SELECT title FROM jt_jsm_payment_methods WHERE plugin = 'bank'")->loadResult();
+        $memberId = (int) $this->order($orderId)->member_id;
+
+        self::assertNotSame('', $title);
+        self::assertSame($title, $this->services->orders()->payments($orderId)[0]->method_title, 'order page');
+        self::assertSame($title, $this->services->members()->getDetail($memberId)['payments'][0]->method_title, 'member page');
+    }
+
     public function testRejectionNeedsReasonAndLeavesOrderPayable(): void
     {
         [$uid, $orderId] = $this->pendingOrder();

@@ -124,7 +124,7 @@ $st   = static fn (string $prefix, ?string $v): string => JsmHtml::statusBadge((
                         <tbody>
                         <?php foreach ($this->detail['payments'] as $p) : ?>
                             <tr>
-                                <td><?php echo $this->escape((string) $p->payment_number); ?> <span class="small text-muted"><?php echo $this->escape((string) $p->provider); ?></span></td>
+                                <td><?php echo $this->escape((string) $p->payment_number); ?> <span class="small text-muted"><?php echo $this->escape((string) ($p->method_title ?: $p->provider)); ?></span></td>
                                 <td><?php echo $this->escape((string) $p->order_number); ?></td>
                                 <td class="text-end"><?php echo JsmHtml::money((string) $p->amount, (string) $p->currency); ?></td>
                                 <td><?php echo $st('COM_JSM_PAYMENT_STATUS_', $p->status); ?></td>

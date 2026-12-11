@@ -114,7 +114,7 @@ $row  = static fn (string $label, string $html): string => '<dt class="col-5">' 
                         <?php foreach ($this->attempts as $a) : ?>
                             <tr>
                                 <td><?php echo $date($a->created); ?></td>
-                                <td><?php echo (int) $a->attempt_no; ?> · <?php echo $this->escape((string) $a->provider); ?></td>
+                                <td><?php echo (int) $a->attempt_no; ?> · <?php echo $this->escape((string) ($a->method_title ?: $a->provider)); ?></td>
                                 <td><?php echo JsmHtml::statusBadge((string) $a->status, Text::_('COM_JSM_CHARGE_STATUS_' . strtoupper((string) $a->status))); ?></td>
                                 <td class="small"><?php echo $this->escape(trim((string) $a->error_code . ' ' . (string) $a->message)); ?><?php if ($a->provider_reference) : ?> <code><?php echo $this->escape((string) $a->provider_reference); ?></code><?php endif; ?></td>
                             </tr>

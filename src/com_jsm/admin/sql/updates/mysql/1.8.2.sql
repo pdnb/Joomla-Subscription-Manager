@@ -1,0 +1,1 @@
+-- JSM 1.8.2: no schema changes (admin payment lists show the payment method title).
