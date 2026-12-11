@@ -35,7 +35,10 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 * `#__jsm_plan_usergroups` (above); 26 foreign keys in total. `UserGroupSync` writes `#__user_usergroup_map`
   inside the transaction of each subscription or member status change (hooked in `SubscriptionHistory::record()`
   and `MemberService`), so a rollback reverts group changes too. Groups with `core.admin` or `core.login.admin`
-  can't be mapped. A change is audited as `member.groups_sync`.
+  can't be mapped. Audit actions: `member.groups_sync` (one member's groups changed by a status change),
+  `plan.groups_change` (entity plan; one row per saved mapping change, old/new `groups` plus `users`, `added`,
+  `removed` of the members re-synced) and `member.groups_reconcile` (no entity; one row per reconcile sweep that
+  changed anything, with the same totals).
 
 ### 1.5.0 additions
 

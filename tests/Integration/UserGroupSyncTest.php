@@ -323,11 +323,123 @@ final class UserGroupSyncTest extends BillingTestCase
         self::assertSame(['added' => [], 'removed' => [$g]], $this->sync()->preview($stale));
         self::assertSame([], self::userGroups($entitled), 'preview writes nothing');
 
-        $result = $this->sync()->reconcileAll(2);
+        $perUser = self::actionCount('member.groups_sync');
+        $sweeps  = self::actionCount('member.groups_reconcile');
+        $result  = $this->sync()->reconcileAll(2);
 
         self::assertSame(['users' => 2, 'added' => 1, 'removed' => 1], $result);
         self::assertSame([$g], self::userGroups($entitled));
         self::assertSame([], self::userGroups($stale));
         self::assertSame(['users' => 0, 'added' => 0, 'removed' => 0], $this->sync()->reconcileAll(), 'idempotent');
+
+        self::assertSame($perUser, self::actionCount('member.groups_sync'), 'no per-member rows for the sweep');
+        self::assertSame($sweeps + 1, self::actionCount('member.groups_reconcile'), 'one summary row; the idempotent run writes none');
+        $row = self::$db->setQuery("SELECT actor_type, entity_id, new_values FROM jt_jsm_audit_logs WHERE action = 'member.groups_reconcile' ORDER BY id DESC")->loadObject();
+        self::assertSame('system', $row->actor_type);
+        self::assertNull($row->entity_id);
+        self::assertSame(['users' => 2, 'added' => 1, 'removed' => 1], json_decode((string) $row->new_values, true));
+    }
+
+    private static function actionCount(string $action, ?int $entityId = null): int
+    {
+        return (int) self::value(
+            'SELECT COUNT(*) FROM jt_jsm_audit_logs WHERE action = ' . self::$db->quote($action)
+            . ($entityId === null ? '' : ' AND entity_id = ' . $entityId)
+        );
+    }
+
+    public function testPlanMappingChangeResyncsOnlyTheAffectedMembers(): void
+    {
+        $g     = self::group('Plan A');
+        $gB    = self::group('Plan B');
+        $planA = self::plan();
+        $planB = self::plan();
+        $this->sync()->setPlanGroups($planB, [$gB]);
+
+        [$onA] = $this->subscribed($planA);
+        [$onB] = $this->subscribed($planB);
+        self::assertSame([$gB], self::userGroups($onB));
+        // Drift on another plan: the mapping change of plan A must leave this member alone.
+        self::$db->setQuery('DELETE FROM jt_user_usergroup_map WHERE user_id = ' . $onB)->execute();
+        // A member holding plan A's new group without any entitlement.
+        $stale = self::user();
+        $this->services->members()->ensureMember($stale);
+        self::addToGroup($stale, $g);
+
+        $perUser = self::actionCount('member.groups_sync');
+        $totals  = $this->sync()->changePlanGroups($planA, [$g], 'admin', 42);
+
+        self::assertSame(['users' => 2, 'added' => 1, 'removed' => 1], $totals);
+        self::assertSame([$g], self::userGroups($onA));
+        self::assertSame([], self::userGroups($stale));
+        self::assertSame([], self::userGroups($onB), 'a member of another plan is not touched');
+        self::assertSame($perUser, self::actionCount('member.groups_sync'), 'no per-member rows for a mapping change');
+        self::assertSame(1, self::actionCount('plan.groups_change', $planA));
+
+        $row = self::$db->setQuery("SELECT actor_type, actor_id, old_values, new_values FROM jt_jsm_audit_logs WHERE action = 'plan.groups_change' ORDER BY id DESC")->loadObject();
+        self::assertSame(['admin', 42], [$row->actor_type, (int) $row->actor_id]);
+        self::assertSame(['groups' => []], json_decode((string) $row->old_values, true));
+        self::assertSame(['groups' => [$g], 'users' => 2, 'added' => 1, 'removed' => 1], json_decode((string) $row->new_values, true));
+
+        // Removing the group again takes it away from the entitled member only.
+        self::assertSame(['users' => 1, 'added' => 0, 'removed' => 1], $this->sync()->changePlanGroups($planA, [], 'admin', 42));
+        self::assertSame([], self::userGroups($onA));
+        self::assertSame([], self::userGroups($onB));
+        self::assertSame(2, self::actionCount('plan.groups_change', $planA));
+
+        // An unchanged set is a no-op and is not audited.
+        self::assertNull($this->sync()->changePlanGroups($planA, [], 'admin', 42));
+        self::assertSame(2, self::actionCount('plan.groups_change', $planA));
+        self::assertSame($perUser, self::actionCount('member.groups_sync'));
+    }
+
+    public function testSavePlanWithGroupsCreatesTheMappingAndSyncs(): void
+    {
+        $g  = self::group();
+        $id = $this->sync()->savePlan($this->services->plans(), ['title' => 'Grouped', 'plan_type' => 'monthly', 'price' => '100', 'state' => 1], [$g], 9);
+
+        self::assertSame([$g], $this->sync()->planGroups($id));
+        self::assertSame(1, self::actionCount('plan.create', $id));
+        self::assertSame(1, self::actionCount('plan.groups_change', $id));
+    }
+
+    public function testRefusedGroupLeavesThePlanUnchanged(): void
+    {
+        $ok   = self::group();
+        $plan = self::plan(['title' => 'Before']);
+        $this->sync()->setPlanGroups($plan, [$ok]);
+
+        try {
+            $this->sync()->savePlan($this->services->plans(), ['id' => $plan, 'title' => 'After', 'plan_type' => 'monthly', 'price' => '300', 'state' => 1], [$ok, $this->adminGroup], 9);
+            self::fail('expected a ValidationException');
+        } catch (ValidationException $e) {
+            self::assertSame(['usergroups' => 'COM_JSM_ERROR_PLAN_GROUP_PRIVILEGED'], $e->errors);
+        }
+
+        self::assertSame('Before', self::value('SELECT title FROM jt_jsm_plans WHERE id = ' . $plan));
+        self::assertSame([$ok], $this->sync()->planGroups($plan));
+        self::assertSame(0, self::actionCount('plan.update', $plan));
+    }
+
+    public function testPlanSaveAndMappingRollBackTogether(): void
+    {
+        $g    = self::group();
+        $plan = self::plan(['title' => 'Before']);
+        [$uid] = $this->subscribed($plan);
+
+        try {
+            $this->services->transactions()->run(function () use ($plan, $g): void {
+                $this->sync()->savePlan($this->services->plans(), ['id' => $plan, 'title' => 'After', 'plan_type' => 'monthly', 'price' => '300', 'state' => 1], [$g], 9);
+                throw new \RuntimeException('boom');
+            });
+        } catch (\RuntimeException $e) {
+            self::assertSame('boom', $e->getMessage());
+        }
+
+        // PlanService::save() joined the transaction instead of committing on its own.
+        self::assertSame('Before', self::value('SELECT title FROM jt_jsm_plans WHERE id = ' . $plan));
+        self::assertSame([], $this->sync()->planGroups($plan));
+        self::assertSame([], self::userGroups($uid));
+        self::assertSame(0, self::actionCount('plan.groups_change', $plan));
     }
 }

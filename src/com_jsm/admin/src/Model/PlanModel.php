@@ -94,16 +94,9 @@ class PlanModel extends AdminModel
         sort($groups);
 
         try {
-            $id = $this->service()->save($data, (int) $this->getCurrentUser()->id);
-
-            // Same request, once the plan row exists (a new plan has no id before). A rejected group leaves the
-            // plan saved and its previous group mapping unchanged; reconcile only when the mapping changed.
-            $sync = Services::get()->userGroups();
-
-            if ($sync->planGroups($id) !== $groups) {
-                $sync->setPlanGroups($id, $groups);
-                $sync->reconcileAll();
-            }
+            // All or nothing: a refused group saves nothing; a changed mapping resyncs only the members it
+            // affects, in the same transaction as the plan row, and is audited once as plan.groups_change.
+            $id = Services::get()->userGroups()->savePlan($this->service(), $data, $groups, (int) $this->getCurrentUser()->id);
         } catch (ValidationException $e) {
             $this->setError(implode(' ', array_map(static fn (string $k): string => Text::_($k), $e->errors)));
 
