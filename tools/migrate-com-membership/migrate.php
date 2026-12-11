@@ -88,6 +88,10 @@ final class Migration
     private array $claimed = [];
     /** @var array<int, true> existing target user ids */
     private array $users = [];
+    /** @var list<object> J3 receipts (#__membership_invoices) in receipt_ref, id order */
+    private array $srcInvoices = [];
+    /** @var array<int, object> J3 subscriptions by id */
+    private array $srcSubById = [];
 
     /** @var array<int, int> J3 plan id => JSM plan id */
     private array $planMap = [];
@@ -183,6 +187,7 @@ final class Migration
             $this->importSubscription($sub);
         }
 
+        $this->importReceipts();
         $this->syncGroups();
     }
 
@@ -200,6 +205,12 @@ final class Migration
         foreach ($this->db->setQuery('SELECT id FROM #__users')->loadColumn() as $id) {
             $this->users[(int) $id] = true;
         }
+
+        foreach ($this->srcSubs as $sub) {
+            $this->srcSubById[(int) $sub->id] = $sub;
+        }
+
+        $this->srcInvoices = $this->src->setQuery('SELECT * FROM #__membership_invoices ORDER BY receipt_ref, id')->loadObjectList();
 
         $this->stats['src_subs']  = \count($this->srcSubs);
         $this->stats['src_plans'] = \count($this->srcPlans);
@@ -779,6 +790,234 @@ final class Migration
         $this->errors[] = "subscription #$id: $message";
     }
 
+    // ------------------------------------------------------------------ receipts
+
+    /** Collapses runs of whitespace and trims (J3 stored names such as "Abhijit  Visaria"). */
+    private function squash(mixed $v, int $max): string
+    {
+        return mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) $v)), 0, $max);
+    }
+
+    /** J3 receipt line: "Membership fee for N year(s) (Y1 - Y2)", "(Y2)" alone for one year. */
+    private function receiptDescription(object $s): string
+    {
+        $years = max(1, (int) ($this->srcPlans[(int) $s->plan_id]->period_year ?? 1));
+        $last  = (int) substr((string) $s->plan_end, 0, 4);
+
+        return 'Membership fee for ' . $years . ' ' . ($years > 1 ? 'years' : 'year')
+            . ' (' . ($years > 1 ? ($last - $years + 1) . ' - ' : '') . $last . ')';
+    }
+
+    private function importReceipts(): void
+    {
+        foreach (['receipts_imported', 'receipts_created_missing', 'receipts_skipped_existing', 'receipts_skipped_no_order', 'receipts_duplicates', 'receipts_without_payment'] as $k) {
+            $this->stats[$k] = 0;
+        }
+
+        try {
+            $this->atomic(function (): void {
+                $this->importJ3Receipts();
+                $this->createMissingReceipts();
+                $this->syncReceiptSequence();
+            });
+        } catch (\Throwable $e) {
+            $this->errors[] = 'receipts: ' . $e->getMessage();
+        }
+    }
+
+    /** @return array<string, object> J3 order number => order row with first_payment_id */
+    private function j3Orders(): array
+    {
+        $rows = [];
+
+        foreach ($this->db->setQuery(
+            'SELECT o.id, o.order_number, o.user_id, o.status, o.paid_at,'
+            . ' (SELECT p.id FROM #__jsm_payments p WHERE p.order_id = o.id ORDER BY p.paid_at, p.id LIMIT 1) first_payment_id'
+            . " FROM #__jsm_orders o WHERE o.order_number LIKE 'J3-%'"
+        )->loadObjectList() as $r) {
+            $rows[(string) $r->order_number] = $r;
+        }
+
+        return $rows;
+    }
+
+    private function importJ3Receipts(): void
+    {
+        $noPayment = [];
+        $orders   = $this->j3Orders();
+        $numbers  = array_flip($this->db->setQuery('SELECT receipt_number FROM #__jsm_receipts')->loadColumn());
+        $orderHas = array_flip($this->db->setQuery("SELECT order_id FROM #__jsm_receipts WHERE source = 'j3'")->loadColumn());
+        $payTaken = array_flip($this->db->setQuery('SELECT payment_id FROM #__jsm_receipts WHERE payment_id IS NOT NULL')->loadColumn());
+        $seenRef  = [];
+
+        foreach ($this->srcInvoices as $inv) {
+            $ref   = trim((string) $inv->receipt_ref);
+            $subId = (int) $inv->subscription_id;
+            $order = $orders['J3-' . $subId] ?? null;
+            $sub   = $this->srcSubById[$subId] ?? null;
+
+            if ($order === null || $sub === null) {
+                $this->stats['receipts_skipped_no_order']++;
+                $this->notes[] = "J3 receipt $ref (subscription $subId) skipped: no JSM order J3-$subId";
+
+                continue;
+            }
+
+            if (isset($seenRef[$ref])) {
+                $this->stats['receipts_duplicates']++;
+                $this->notes[] = "J3 receipt $ref appears more than once (invoice ids {$seenRef[$ref]} and {$inv->id}, subscription $subId); imported once";
+
+                continue;
+            }
+
+            $seenRef[$ref] = (int) $inv->id;
+            $orderId       = (int) $order->id;
+
+            if (isset($numbers[$ref]) || isset($orderHas[$orderId])) {
+                $this->stats['receipts_skipped_existing']++;
+
+                continue;
+            }
+
+            $seq = (int) $ref;
+
+            if ($seq <= 0) {
+                $this->errors[] = "J3 receipt '$ref' (subscription $subId) has no numeric value";
+
+                continue;
+            }
+
+            $paymentId = $order->first_payment_id !== null ? (int) $order->first_payment_id : null;
+
+            if ($paymentId !== null && isset($payTaken[$paymentId])) {
+                $this->notes[] = "J3 receipt $ref: payment #$paymentId already has another receipt; imported without a payment link";
+                $paymentId     = null;
+            }
+
+            if ($paymentId === null) {
+                $this->stats['receipts_without_payment']++;
+                $noPayment[] = $ref;
+            }
+
+            $this->insert('#__jsm_receipts', [
+                'receipt_number'    => $ref,
+                'seq'               => $seq,
+                'payment_id'        => $paymentId,
+                'order_id'          => $orderId,
+                'user_id'           => (int) $sub->user_id,
+                'issued_on'         => (string) $inv->receipt_date,
+                'source'            => 'j3',
+                'payer_name'        => $this->squash($inv->receipt_name, 255),
+                'payer_affiliation' => $this->squash($inv->receipt_affliation, 500),
+                'payer_email'       => $this->squash($inv->receipt_email, 255),
+                'payer_country'     => $this->squash($inv->receipt_country, 255),
+                'description'       => $this->receiptDescription($sub),
+                'amount'            => $this->money($sub->price),
+                'currency'          => 'USD',
+                'emailed_at'        => null,
+                'created'           => $inv->create_date ?: $this->nowUtc,
+            ]);
+
+            $numbers[$ref]      = true;
+            $orderHas[$orderId] = true;
+
+            if ($paymentId !== null) {
+                $payTaken[$paymentId] = true;
+            }
+
+            $this->stats['receipts_imported']++;
+        }
+
+        if ($noPayment !== []) {
+            $this->notes[] = \count($noPayment) . ' J3 receipts were imported without a payment link (their J3 subscription has no payment in JSM, e.g. a failed or rejected one): ' . implode(', ', $noPayment);
+        }
+    }
+
+    /** Paid J3 orders without any receipt get a new number, in J3 subscription id order (J3's createInvoice data). */
+    private function createMissingReceipts(): void
+    {
+        $missing = $this->db->setQuery(
+            'SELECT o.id, o.order_number, o.user_id, o.paid_at,'
+            . ' (SELECT p.id FROM #__jsm_payments p WHERE p.order_id = o.id ORDER BY p.paid_at, p.id LIMIT 1) first_payment_id'
+            . " FROM #__jsm_orders o WHERE o.order_number LIKE 'J3-%' AND o.status = 'paid'"
+            . ' AND NOT EXISTS (SELECT 1 FROM #__jsm_receipts r WHERE r.order_id = o.id)'
+        )->loadObjectList();
+
+        usort($missing, static fn (object $a, object $b): int => (int) substr((string) $a->order_number, 3) <=> (int) substr((string) $b->order_number, 3));
+
+        if ($missing === []) {
+            return;
+        }
+
+        $created = [];
+        $taken   = array_flip($this->db->setQuery('SELECT payment_id FROM #__jsm_receipts WHERE payment_id IS NOT NULL')->loadColumn());
+
+        foreach ($missing as $o) {
+            $subId = (int) substr((string) $o->order_number, 3);
+            $sub   = $this->srcSubById[$subId] ?? null;
+
+            if ($sub === null) {
+                continue;
+            }
+
+            [$seq, $number] = $this->nextReceiptNumber();
+            $uid     = (int) $o->user_id;
+            $profile = $this->src->setQuery('SELECT firstname, secondname, lastname, institution_affiliate_2, country_of_citizenship_2 FROM #__jsn_users WHERE id = ' . $uid)->loadObject();
+            $user    = $this->db->setQuery('SELECT name, email FROM #__users WHERE id = ' . $uid)->loadObject();
+            $name    = $profile ? $this->squash($profile->firstname . ' ' . $profile->secondname . ' ' . $profile->lastname, 255) : '';
+            $paidAt  = $o->paid_at !== null ? new \DateTimeImmutable((string) $o->paid_at, $this->utc) : new \DateTimeImmutable($this->nowUtc, $this->utc);
+            $payId   = $o->first_payment_id !== null && !isset($taken[(int) $o->first_payment_id]) ? (int) $o->first_payment_id : null;
+
+            $this->insert('#__jsm_receipts', [
+                'receipt_number'    => $number,
+                'seq'               => $seq,
+                'payment_id'        => $payId,
+                'order_id'          => (int) $o->id,
+                'user_id'           => $uid,
+                'issued_on'         => $paidAt->setTimezone($this->siteTz)->format('Y-m-d'),
+                'source'            => 'j3',
+                'payer_name'        => $name !== '' ? $name : $this->squash($user->name ?? '', 255),
+                'payer_affiliation' => $profile ? $this->squash($profile->institution_affiliate_2, 500) : '',
+                'payer_email'       => $this->squash($user->email ?? '', 255),
+                'payer_country'     => $profile ? $this->squash($profile->country_of_citizenship_2, 255) : '',
+                'description'       => $this->receiptDescription($sub),
+                'amount'            => $this->money($sub->price),
+                'currency'          => 'USD',
+                'emailed_at'        => null,
+                'created'           => $this->nowUtc,
+            ]);
+
+            if ($payId !== null) {
+                $taken[$payId] = true;
+            }
+
+            $created[] = "$subId=$number";
+            $this->stats['receipts_created_missing']++;
+        }
+
+        $this->notes[] = 'Paid J3 subscriptions without a J3 receipt got new receipt numbers (J3 subscription id=receipt number): ' . implode(', ', $created);
+    }
+
+    /** Next number from the 'receipt' counter (row locked FOR UPDATE, never below the highest existing seq). @return array{0:int,1:string} */
+    private function nextReceiptNumber(): array
+    {
+        $this->db->setQuery("INSERT IGNORE INTO #__jsm_sequences (name, value) VALUES ('receipt', 0)")->execute();
+        $last = (int) $this->db->setQuery("SELECT value FROM #__jsm_sequences WHERE name = 'receipt' FOR UPDATE")->loadResult();
+        $max  = (int) $this->db->setQuery('SELECT COALESCE(MAX(seq), 0) FROM #__jsm_receipts')->loadResult();
+        $next = max($last, $max) + 1;
+        $this->db->setQuery("UPDATE #__jsm_sequences SET value = $next WHERE name = 'receipt'")->execute();
+
+        return [$next, sprintf('%06d', $next)];
+    }
+
+    private function syncReceiptSequence(): void
+    {
+        $max = (int) $this->db->setQuery('SELECT COALESCE(MAX(seq), 0) FROM #__jsm_receipts')->loadResult();
+        $this->db->setQuery(
+            "INSERT INTO #__jsm_sequences (name, value) VALUES ('receipt', $max) ON DUPLICATE KEY UPDATE value = GREATEST(value, $max)"
+        )->execute();
+    }
+
     // ------------------------------------------------------------------ group sync
 
     private function syncGroups(): void
@@ -871,6 +1110,16 @@ final class Migration
         $this->out('  already imported (order J3-<id> exists): ' . ($this->stats['skipped']['already_imported'] ?? 0));
 
         $this->kv('created', 'Other counters:');
+
+        $this->out(sprintf(
+            'Receipts: %d imported from J3, %d created for paid subscriptions without one, %d skipped (already there), %d skipped (no JSM order), %d duplicate J3 numbers, %d without payment link',
+            $st['receipts_imported'] ?? 0,
+            $st['receipts_created_missing'] ?? 0,
+            $st['receipts_skipped_existing'] ?? 0,
+            $st['receipts_skipped_no_order'] ?? 0,
+            $st['receipts_duplicates'] ?? 0,
+            $st['receipts_without_payment'] ?? 0
+        ));
 
         $multi = $this->db->setQuery(
             "SELECT s.user_id, COUNT(*) c FROM #__jsm_subscriptions s JOIN #__jsm_orders o ON o.subscription_id = s.id AND o.order_number LIKE 'J3-%'"
@@ -995,6 +1244,32 @@ final class Migration
 
         foreach ($unpaid as $n) {
             $problems[] = "paid order $n has no succeeded payment";
+        }
+
+        $have      = array_flip($this->db->setQuery('SELECT receipt_number FROM #__jsm_receipts')->loadColumn());
+        $noReceipt = [];
+
+        foreach ($this->srcInvoices as $inv) {
+            if (isset($rows['J3-' . (int) $inv->subscription_id]) && !isset($have[trim((string) $inv->receipt_ref)])) {
+                $noReceipt[] = trim((string) $inv->receipt_ref);
+            }
+        }
+
+        $this->out('[' . ($noReceipt === [] ? 'ok' : 'FAIL') . '] every J3 receipt number exists in #__jsm_receipts (' . \count($this->srcInvoices) . ' J3 rows, duplicates count once)'
+            . ($noReceipt === [] ? '' : ': ' . implode(', ', \array_slice($noReceipt, 0, 10))));
+
+        foreach ($noReceipt as $n) {
+            $problems[] = "J3 receipt $n is missing in JSM";
+        }
+
+        $paidNoReceipt = $this->db->setQuery(
+            "SELECT o.order_number FROM #__jsm_orders o WHERE o.order_number LIKE 'J3-%' AND o.status = 'paid'"
+            . ' AND NOT EXISTS (SELECT 1 FROM #__jsm_receipts r WHERE r.order_id = o.id)'
+        )->loadColumn();
+        $this->out('[' . ($paidNoReceipt === [] ? 'ok' : 'FAIL') . '] every paid J3 order has a receipt' . ($paidNoReceipt === [] ? '' : ': ' . implode(', ', \array_slice($paidNoReceipt, 0, 10))));
+
+        foreach ($paidNoReceipt as $n) {
+            $problems[] = "paid order $n has no receipt";
         }
 
         $drift = 0;

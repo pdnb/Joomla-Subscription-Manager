@@ -64,3 +64,29 @@ transaction; a failing row is rolled back, listed under Errors, and the run cont
 
 The dry run opens JSM's `TransactionRunner` transaction (nested runs join it), imports everything, prints the
 report and VERIFY, then throws to roll back. Per-row isolation uses savepoints. Auto-increment counters still advance.
+
+## Receipts
+
+J3 issued a numbered receipt for every approved subscription (`#__membership_invoices`, `000001` upward). The
+script carries them over after the subscriptions:
+
+1. Every J3 receipt becomes a `#__jsm_receipts` row with `source = j3`, the same number (`receipt_ref`), date, name,
+   affiliation, country and e-mail as printed in J3 (spaces collapsed), linked to order `J3-<subscription id>` and
+   that order's first payment. The line reads "Membership fee for N year(s) (Y1 - Y2)" from the J3 plan's
+   `period_year` and the subscription's `plan_end`; the amount is the J3 subscription price in USD. Receipt
+   `000965` exists twice in J3 (subscription 1271): it is imported once and listed under Notes.
+2. J3 subscriptions that were treated as paid but have no J3 receipt (19 in the AsianPA data: 7 active, 12 expired)
+   get new numbers, in J3 subscription id order, continuing after the highest existing number (`001085` onward).
+   The date is the payment date in the site time zone; name, affiliation and country come from the J3 Easy Profile
+   table `jsn_users` like J3's `createInvoice`, the e-mail from the J6 user. The ids are listed under Notes.
+3. The `receipt` counter in `#__jsm_sequences` is set to the highest number, so JSM's next receipt follows
+   (`001104` for the AsianPA data).
+
+The report has a `Receipts:` line (imported / created / skipped counts) and VERIFY checks that every J3 receipt number
+and every paid J3 order has a receipt. A second run changes nothing (a receipt is skipped when its number exists or
+the order already has a `j3` receipt). No notification is queued, so the MAIL GUARD stays at 0 and no member gets an
+e-mail.
+
+**Order of work:** run the migration before JSM takes payments. If JSM must issue receipts first, set
+Options, Receipts, "Receipt number starts at" to `1085` before the first payment, so the numbers do not collide
+with the J3 series. The migration never reuses a taken number: new ones always start above the highest existing one.

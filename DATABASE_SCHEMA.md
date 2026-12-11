@@ -1,4 +1,4 @@
-# Database Schema (v1.8.0)
+# Database Schema (v1.10.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -29,6 +29,17 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 | 21 | `#__jsm_charge_attempts` | Automatic renewal charges (1.5.0): subscription, period end, attempt number, order, payment, provider, idempotency key, status, retryable, error code, provider reference and reduced response | UNIQUE (subscription, period_end, attempt_no), UNIQUE idempotency_key; FK subscription, order, payment RESTRICT |
 | 22 | `#__jsm_task_runs` | Scheduled routine history (1.5.0): routine, trigger (`scheduler`, `cli`, `admin`), status (`running`, `ok`, `failed`, `skipped`), summary counts (JSON), error, start and finish; pruned after 90 days | `idx_routine_started` |
 | 23 | `#__jsm_plan_usergroups` | Joomla user groups granted by a plan (1.8.0). A member is kept in the union of the groups of their entitled plans; only groups mapped to some plan are ever removed | UNIQUE (plan, group); FK plan CASCADE; no FK to `#__usergroups` (core table, stale ids ignored) |
+| 24 | `#__jsm_receipts` | Numbered payment receipts (1.10.0): `receipt_number` (printed, e.g. `001085`), numeric `seq`, `payment_id` (NULL for some imported J3 receipts), order, user, `issued_on` (date in the site time zone), `source` (`jsm`, `j3` = from com_membership), a frozen snapshot of what was printed (payer name, affiliation, e-mail, country, description, amount, currency), `emailed_at` | UNIQUE receipt_number, seq, payment_id; FK order, payment RESTRICT; indexes user, order, issued_on |
+| 25 | `#__jsm_sequences` | Named counters (1.10.0). The `receipt` row holds the last receipt number handed out and is locked `FOR UPDATE` inside the payment transaction | PK name |
+
+### 1.10.0 additions
+
+* `#__jsm_receipts` and `#__jsm_sequences` (above); 28 foreign keys in total. `ReceiptService` issues one receipt per
+  successful payment with an amount above zero, inside the fulfilment transaction. Next number =
+  `max(counter, receipt_start - 1) + 1`, formatted `%06d`; a rolled-back payment hands its number back. The printed
+  values are frozen, so later profile or plan edits never change an issued receipt. Imported J3 receipts
+  (`source = j3`) keep their J3 number; the migration also sets the counter to the highest `seq`.
+  Audit actions: `receipt.issued`, `receipt.resend`.
 
 ### 1.8.0 additions
 
@@ -97,6 +108,8 @@ ranges on `paid_at`. Amounts are summed as integers in minor units, never as flo
 | 1.6.0 | `1.6.0.sql` | None (comments only). Reports read existing tables; the file makes `#__schemas` record 1.6.0 |
 | 1.7.0 | `1.7.0.sql` | Seeds the unpublished `twoctwop` row in `#__jsm_payment_methods` (2C2P plugin). No schema change |
 | 1.8.0 | `1.8.0.sql` | `#__jsm_plan_usergroups` (plan to Joomla user group mapping), FK `fk_jsm_plan_usergroups_plan` CASCADE |
+| 1.9.0 | `1.9.0.sql` | `#__jsm_plans` and `#__jsm_order_items` gain `fixed_end_month` / `fixed_end_day` (fixed expiry date) |
+| 1.10.0 | `1.10.0.sql` | `#__jsm_sequences` (seeded with the `receipt` counter at 0), `#__jsm_receipts` with FKs to orders and payments (RESTRICT) |
 
 Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
 idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables; new

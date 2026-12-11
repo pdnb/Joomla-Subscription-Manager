@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.10.0] - 2026-12-12 (Payment receipts)
+
+### Added
+- A numbered PDF receipt for every successful payment (renewals included; zero-total orders get none), in the
+  AsianPA J3 layout: logo, "Receipt REF. No.", date, payer name with member ID, affiliation, country, e-mail,
+  a chargeable-items table, total with the amount in words, and a footer line. Numbers continue from the J3
+  series (`001085` next) and are handed out under a database lock, so they never repeat.
+- The receipt is e-mailed to the member automatically with the PDF attached (new `receipt` mail template).
+- Members download receipts from My Orders and My Payments; staff get a Receipts list (search, date filter,
+  download, resend e-mail) and receipt links on the order and payment pages.
+- Options, new Receipts tab: on/off, "Receipt number starts at", logo, issuer lines, footer text and the names of
+  the user fields for affiliation and country.
+- A built-in PDF writer (standard fonts, JPEG/PNG logo, no external library). Characters outside Latin-1 print as
+  `?`.
+- The com_membership migration script imports the J3 receipts (`#__membership_invoices`, source `j3`, duplicate
+  numbers imported once) and creates new numbered receipts for J3 subscriptions that were paid but never got one.
+  It queues no e-mail.
+- Schema update 1.10.0.sql (`#__jsm_receipts`, `#__jsm_sequences`).
+
 ## [1.9.0] - 2026-12-11 (Fixed plan expiry date)
 
 ### Added
