@@ -123,6 +123,7 @@ return new class () implements InstallerScriptInterface {
         'subscription_cancelled'  => ['plan', 'end_date'],
         'payment_failed'          => ['plan', 'amount', 'reason', 'retry_date'],
         'auto_renew_stopped'      => ['plan', 'amount', 'reason', 'end_date'],
+        'receipt'                 => ['receipt_number', 'plan', 'amount', 'description'],
     ];
 
     private const COMMON_TAGS = ['name', 'username', 'sitename', 'siteurl', 'link'];

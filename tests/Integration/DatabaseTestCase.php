@@ -46,6 +46,9 @@ abstract class DatabaseTestCase extends TestCase
 
         // Minimal stand-in for Joomla's #__users (identity table owned by Joomla core).
         $db->setQuery('CREATE TABLE `jt_users` (`id` int NOT NULL AUTO_INCREMENT, `name` varchar(400) NOT NULL, `username` varchar(150) NOT NULL DEFAULT "", `email` varchar(100) NOT NULL, `block` tinyint NOT NULL DEFAULT 0, `sendEmail` tinyint NOT NULL DEFAULT 0, `registerDate` datetime NULL, `lastvisitDate` datetime NULL, `params` text NULL, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')->execute();
+        // Joomla custom fields: receipts read the payer's Affiliation and Country from here.
+        $db->setQuery('CREATE TABLE `jt_fields` (`id` int NOT NULL AUTO_INCREMENT, `context` varchar(255) NOT NULL, `name` varchar(255) NOT NULL, `state` tinyint NOT NULL DEFAULT 1, PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')->execute();
+        $db->setQuery('CREATE TABLE `jt_fields_values` (`field_id` int NOT NULL, `item_id` varchar(255) NOT NULL, `value` text) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')->execute();
         $db->setQuery('CREATE TABLE `jt_usergroups` (`id` int unsigned NOT NULL AUTO_INCREMENT, `title` varchar(100) NOT NULL DEFAULT "", PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')->execute();
         $db->setQuery('CREATE TABLE `jt_user_usergroup_map` (`user_id` int unsigned NOT NULL DEFAULT 0, `group_id` int unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`user_id`, `group_id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')->execute();
         $db->setQuery('CREATE TABLE `jt_categories` (`id` int NOT NULL AUTO_INCREMENT, `title` varchar(255) NOT NULL, `extension` varchar(50) NOT NULL DEFAULT "com_jsm", `parent_id` int NOT NULL DEFAULT 0, `lft` int NOT NULL DEFAULT 0, `rgt` int NOT NULL DEFAULT 0, `level` int NOT NULL DEFAULT 1, `published` tinyint NOT NULL DEFAULT 1, PRIMARY KEY (`id`)) ENGINE=InnoDB')->execute();

@@ -11,6 +11,7 @@ use Jsm\Component\Jsm\Administrator\Helper\JsmHtml;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
+use Joomla\CMS\Session\Session;
 
 /** @var \Jsm\Component\Jsm\Administrator\View\Order\HtmlView $this */
 $o    = $this->order;
@@ -106,6 +107,7 @@ $m    = static fn (string $v): string => JsmHtml::money($v, (string) $o->currenc
                             <th scope="col" class="text-end"><?php echo Text::_('COM_JSM_HEADING_AMOUNT'); ?></th>
                             <th scope="col"><?php echo Text::_('JSTATUS'); ?></th>
                             <th scope="col"><?php echo Text::_('COM_JSM_HEADING_DATE'); ?></th>
+                            <th scope="col"><?php echo Text::_('COM_JSM_HEADING_RECEIPT'); ?></th>
                         </tr></thead>
                         <tbody>
                         <?php foreach ($this->payments as $p) : ?>
@@ -114,6 +116,11 @@ $m    = static fn (string $v): string => JsmHtml::money($v, (string) $o->currenc
                                 <td class="text-end"><?php echo JsmHtml::money((string) $p->amount, (string) $p->currency); ?></td>
                                 <td><?php echo $st('COM_JSM_PAYMENT_STATUS_', $p->status); ?></td>
                                 <td><?php echo $date($p->paid_at ?: $p->created); ?></td>
+                                <td>
+                                    <?php if (isset($this->receipts[(int) $p->id])) : ?>
+                                        <a target="_blank" rel="noopener noreferrer" href="<?php echo Route::_('index.php?option=com_jsm&task=receipt.download&id=' . (int) $this->receipts[(int) $p->id]->id . '&' . Session::getFormToken() . '=1'); ?>"><?php echo $this->escape((string) $this->receipts[(int) $p->id]->receipt_number); ?></a>
+                                    <?php else : ?>—<?php endif; ?>
+                                </td>
                             </tr>
                         <?php endforeach; ?>
                         </tbody>

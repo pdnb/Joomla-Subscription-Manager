@@ -34,6 +34,7 @@ final class ServiceFactory
     private ?RefundService $refunds = null;
     private ?SubscriptionAccessService $access = null;
     private ?UserGroupSync $userGroups = null;
+    private ?ReceiptService $receipts = null;
 
     /**
      * @param Settings|\Closure(): Settings|null               $settingsSource component options, or a loader called on first use
@@ -87,7 +88,27 @@ final class ServiceFactory
 
     public function notifications(): NotificationService
     {
-        return $this->notifications ??= new NotificationService($this->db, $this->clock, $this->settings(), $this->mailSource);
+        return $this->notifications ??= new NotificationService(
+            $this->db,
+            $this->clock,
+            $this->settings(),
+            $this->mailSource,
+            fn (int $receiptId): array => $this->receipts()->attachments($receiptId)
+        );
+    }
+
+    public function receipts(): ReceiptService
+    {
+        return $this->receipts ??= new ReceiptService(
+            $this->db,
+            $this->clock,
+            $this->auditLog(),
+            $this->transactions(),
+            $this->settings(),
+            $this->siteZone(),
+            $this->notifications(),
+            $this->webRoot
+        );
     }
 
     public function clock(): Clock
@@ -186,7 +207,8 @@ final class ServiceFactory
             $this->transactions(),
             $this->orders(),
             $this->subscriptions(),
-            $this->notifications()
+            $this->notifications(),
+            $this->receipts()
         );
     }
 

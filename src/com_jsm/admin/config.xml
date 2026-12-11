@@ -39,6 +39,25 @@
 		<field name="notification_max_attempts" type="number" label="COM_JSM_CONFIG_NOTIFICATION_ATTEMPTS"
 			description="COM_JSM_CONFIG_NOTIFICATION_ATTEMPTS_DESC" default="5" min="1" max="20" filter="integer" />
 	</fieldset>
+	<fieldset name="receipts" label="COM_JSM_CONFIG_RECEIPTS" description="COM_JSM_CONFIG_RECEIPTS_DESC">
+		<field name="receipts_enabled" type="radio" layout="joomla.form.field.radio.switcher" label="COM_JSM_CONFIG_RECEIPTS_ENABLED"
+			description="COM_JSM_CONFIG_RECEIPTS_ENABLED_DESC" default="1" filter="integer">
+			<option value="0">JNO</option>
+			<option value="1">JYES</option>
+		</field>
+		<field name="receipt_start" type="number" label="COM_JSM_CONFIG_RECEIPT_START"
+			description="COM_JSM_CONFIG_RECEIPT_START_DESC" default="1" min="1" max="999999999" filter="integer" />
+		<field name="receipt_logo" type="media" label="COM_JSM_CONFIG_RECEIPT_LOGO"
+			description="COM_JSM_CONFIG_RECEIPT_LOGO_DESC" types="images" preview="tooltip" default="" />
+		<field name="receipt_issuer" type="textarea" label="COM_JSM_CONFIG_RECEIPT_ISSUER"
+			description="COM_JSM_CONFIG_RECEIPT_ISSUER_DESC" default="" rows="4" cols="60" filter="string" />
+		<field name="receipt_footer" type="textarea" label="COM_JSM_CONFIG_RECEIPT_FOOTER"
+			description="COM_JSM_CONFIG_RECEIPT_FOOTER_DESC" default="This official receipt is a computer-generated advice and requires no signature." rows="3" cols="60" filter="string" />
+		<field name="field_affiliation" type="text" label="COM_JSM_CONFIG_FIELD_AFFILIATION"
+			description="COM_JSM_CONFIG_FIELD_AFFILIATION_DESC" default="affiliation" maxlength="100" filter="string" />
+		<field name="field_country" type="text" label="COM_JSM_CONFIG_FIELD_COUNTRY"
+			description="COM_JSM_CONFIG_FIELD_COUNTRY_DESC" default="country_of_citizenship" maxlength="100" filter="string" />
+	</fieldset>
 	<fieldset name="dashboard" label="COM_JSM_CONFIG_DASHBOARD">
 		<field name="dashboard_upcoming_days" type="number" label="COM_JSM_CONFIG_UPCOMING_DAYS"
 			default="14" min="1" max="365" filter="integer" />

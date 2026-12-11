@@ -40,6 +40,8 @@ class HtmlView extends BaseHtmlView
 
     protected ?object $verifier = null;
 
+    protected ?object $receipt = null;
+
     /** @var list<object> */
     protected array $transactions = [];
 
@@ -83,6 +85,7 @@ class HtmlView extends BaseHtmlView
             throw new GenericDataException(Text::_('COM_JSM_ERROR_PAYMENT_NOT_FOUND'), 404);
         }
 
+        $this->receipt      = $services->receipts()->byPayments([$id])[$id] ?? null;
         $this->customer     = $this->user((int) $this->payment->user_id);
         $this->verifier     = $this->payment->verified_by ? $this->user((int) $this->payment->verified_by) : null;
         $this->transactions = $payments->transactions($id);

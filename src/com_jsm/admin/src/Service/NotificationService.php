@@ -48,12 +48,16 @@ final class NotificationService
     public const BACKOFF_BASE_MINUTES = 5;
     public const BACKOFF_MAX_MINUTES  = 1440;
 
-    /** @param \Closure(): MailSender|MailSender|null $sender */
+    /**
+     * @param \Closure(): MailSender|MailSender|null                  $sender
+     * @param (\Closure(int): array<string, string>)|null              $receiptAttachments file name => bytes of a receipt e-mail
+     */
     public function __construct(
         private readonly DatabaseInterface $db,
         private readonly Clock $clock,
         private readonly Settings $settings,
-        private readonly \Closure|MailSender|null $sender = null
+        private readonly \Closure|MailSender|null $sender = null,
+        private readonly ?\Closure $receiptAttachments = null
     ) {
     }
 
@@ -135,6 +139,30 @@ final class NotificationService
             'amount'         => Fmt::money((string) $payment->amount, (string) $payment->currency),
             'link'           => $this->link('index.php?option=com_jsm&view=payment&id=' . $paymentId),
         ], [], $extra);
+    }
+
+    /** Receipt e-mail; the PDF is rendered and attached when the row is sent. */
+    public function receiptEvent(int $receiptId, string $dedupeKey): bool
+    {
+        $receipt = $this->row(
+            $this->db->createQuery()
+                ->select(['r.*', $this->db->quoteName('i.plan_title')])
+                ->from($this->db->quoteName('#__jsm_receipts', 'r'))
+                ->join('LEFT', $this->db->quoteName('#__jsm_order_items', 'i'), 'i.order_id = r.order_id')
+                ->where('r.id = :id')->bind(':id', $receiptId, ParameterType::INTEGER)
+        );
+
+        if ($receipt === null) {
+            return false;
+        }
+
+        return $this->queueForUser(NotificationEvent::Receipt, (int) $receipt->user_id, $dedupeKey, 'receipt', $receiptId, [
+            'receipt_number' => (string) $receipt->receipt_number,
+            'plan'           => Fmt::text((string) $receipt->plan_title),
+            'amount'         => Fmt::money((string) $receipt->amount, (string) $receipt->currency),
+            'description'    => Fmt::text((string) $receipt->description),
+            'link'           => $this->link('index.php?option=com_jsm&view=payments'),
+        ], [], []);
     }
 
     /**
@@ -390,7 +418,8 @@ final class NotificationService
                 (string) $row->language,
                 (string) $row->recipient,
                 (string) (\is_array($tags) ? ($tags['name'] ?? '') : ''),
-                \is_array($tags) ? array_map('strval', $tags) : []
+                \is_array($tags) ? array_map('strval', $tags) : [],
+                $this->attachmentsFor($row)
             ));
             $error = null;
         } catch (\Throwable $e) {
@@ -411,7 +440,26 @@ final class NotificationService
         ];
         $this->db->updateObject('#__jsm_notifications', $update, 'id', true);
 
+        if ($outcome === self::SENT && $row->event === NotificationEvent::Receipt->value && $row->related_type === 'receipt') {
+            $emailed = (object) ['id' => (int) $row->related_id, 'emailed_at' => $now->format(DateRange::DB_FORMAT)];
+            $this->db->updateObject('#__jsm_receipts', $emailed, 'id');
+        }
+
         return $outcome;
+    }
+
+    /** @return array<string, string> file name => bytes (the receipt PDF for receipt e-mails) */
+    private function attachmentsFor(object $row): array
+    {
+        if ($row->event !== NotificationEvent::Receipt->value || $row->related_type !== 'receipt') {
+            return [];
+        }
+
+        if ($this->receiptAttachments === null) {
+            throw new \RuntimeException('Receipt rendering is not configured');
+        }
+
+        return ($this->receiptAttachments)((int) $row->related_id);
     }
 
     private function sender(): MailSender

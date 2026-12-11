@@ -31,6 +31,7 @@ final class ListQueries
     public const DOWNLOAD_ORDERING = ['d.id', 'd.title', 'd.ordering', 'd.state', 'downloads'];
     public const WEBHOOK_ORDERING = ['w.id', 'w.provider', 'w.status', 'w.received_at'];
     public const NOTIFICATION_ORDERING = ['n.id', 'n.event', 'n.status', 'n.created', 'n.sent_at'];
+    public const RECEIPT_ORDERING = ['r.id', 'r.receipt_number', 'r.seq', 'r.issued_on', 'r.payer_name', 'r.amount'];
 
     /**
      * @param array{search?: string, state?: string|int|null, plan_type?: string, category_id?: int|string, ordering?: string, direction?: string} $f
@@ -368,6 +369,55 @@ final class ListQueries
         }
 
         return $q->order(self::orderClause($db, $f, self::NOTIFICATION_ORDERING, 'n.id'));
+    }
+
+    /**
+     * Receipts with the status of the payment they were issued for. The date filters are inclusive Y-m-d bounds
+     * on the issue date.
+     *
+     * @param array{search?: string, source?: string, date_from?: string, date_to?: string, ordering?: string, direction?: string} $f
+     */
+    public static function receipts(DatabaseInterface $db, array $f): QueryInterface
+    {
+        $q = $db->createQuery()
+            ->select($db->quoteName([
+                'r.id', 'r.receipt_number', 'r.seq', 'r.payment_id', 'r.order_id', 'r.user_id', 'r.issued_on', 'r.source',
+                'r.payer_name', 'r.payer_email', 'r.description', 'r.amount', 'r.currency', 'r.emailed_at',
+            ]))
+            ->select($db->quoteName(['p.status', 'p.payment_number', 'o.order_number'], ['payment_status', 'payment_number', 'order_number']))
+            ->from($db->quoteName('#__jsm_receipts', 'r'))
+            ->join('LEFT', $db->quoteName('#__jsm_payments', 'p'), $db->quoteName('p.id') . ' = ' . $db->quoteName('r.payment_id'))
+            ->join('LEFT', $db->quoteName('#__jsm_orders', 'o'), $db->quoteName('o.id') . ' = ' . $db->quoteName('r.order_id'));
+
+        if (!empty($f['source'])) {
+            $source = (string) $f['source'];
+            $q->where($db->quoteName('r.source') . ' = :source')->bind(':source', $source);
+        }
+
+        $bounds = [];
+
+        foreach (['date_from' => '>=', 'date_to' => '<='] as $key => $op) {
+            $date = trim((string) ($f[$key] ?? ''));
+
+            if (preg_match('/^\\d{4}-\\d{2}-\\d{2}/', $date) === 1) {
+                $bounds[$key] = substr($date, 0, 10); // bound by reference: one variable per placeholder
+                $q->where($db->quoteName('r.issued_on') . ' ' . $op . ' :' . $key)->bind(':' . $key, $bounds[$key]);
+            }
+        }
+
+        $search = trim((string) ($f['search'] ?? ''));
+
+        if ($search !== '') {
+            $like = '%' . str_replace(' ', '%', $search) . '%';
+            $q->where('(' . implode(' OR ', [
+                $db->quoteName('r.receipt_number') . ' LIKE :s1',
+                $db->quoteName('r.payer_name') . ' LIKE :s2',
+                $db->quoteName('r.payer_email') . ' LIKE :s3',
+                $db->quoteName('r.description') . ' LIKE :s4',
+            ]) . ')')->bind(':s1', $like)->bind(':s2', $like)->bind(':s3', $like)->bind(':s4', $like);
+        }
+
+        return $q->order(self::orderClause($db, $f, self::RECEIPT_ORDERING, 'r.id'));
     }
 
     /**

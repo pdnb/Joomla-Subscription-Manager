@@ -446,6 +446,21 @@ try {
     $su->request('administrator/index.php?option=com_jsm', ['task' => 'payment.approve', 'id' => $payId, 'amount_received' => '299.00', $tok => 1]);
     check((int) $one("SELECT COUNT(*) FROM {$p}jsm_subscription_history WHERE action = 'activate' AND subscription_id = " . (int) $payOrder['subscription_id']) === 1, 'second approval does not activate twice');
 
+    // Receipts (1.10.0): one per successful payment, mailed, downloadable by the payer only.
+    $receipt   = $row("SELECT * FROM {$p}jsm_receipts WHERE payment_id = {$payId}");
+    $receiptId = (int) ($receipt['id'] ?? 0);
+    check($receipt !== null && $receipt['amount'] === '299.00' && (int) $one("SELECT COUNT(*) FROM {$p}jsm_receipts WHERE payment_id = {$payId}") === 1, 'approval issues exactly one receipt', json_encode($receipt));
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_notifications WHERE event = 'receipt' AND related_type = 'receipt' AND related_id = {$receiptId}") === 1, 'receipt e-mail queued');
+    $payPage = $reg->request('index.php?option=com_jsm&view=payment&id=' . $payId);
+    check(str_contains($payPage['body'], 'task=receipt.download'), 'payment page offers the receipt download');
+    $pdf = $reg->request('index.php?option=com_jsm&task=receipt.download&id=' . $receiptId . '&' . Browser::token($payPage['body']) . '=1', null, false);
+    check($pdf['status'] === 200 && str_contains($pdf['headers'], 'application/pdf') && str_starts_with($pdf['body'], '%PDF-'), 'payer downloads the receipt PDF', (string) $pdf['status']);
+    $otherTok = Browser::token($other->request('index.php?option=com_jsm&view=orders')['body']);
+    $peek     = $other->request('index.php?option=com_jsm&task=receipt.download&id=' . $receiptId . '&' . $otherTok . '=1', null, false);
+    check($peek['status'] === 404 && !str_starts_with($peek['body'], '%PDF-'), 'another member gets 404 for the receipt', (string) $peek['status']);
+    $list = $su->request('administrator/index.php?option=com_jsm&view=receipts');
+    check($list['status'] === 200 && str_contains($list['body'], (string) $receipt['receipt_number']), 'admin receipts list shows the receipt');
+
     $detail = $su->request('administrator/index.php?option=com_jsm&view=payment&id=' . $payId);
     $su->request('administrator/index.php?option=com_jsm', ['task' => 'payment.refund', 'id' => $payId, 'amount' => '99.00', 'reason' => 'Live goodwill', 'external_reference' => 'TRF-' . $suffix, Browser::token($detail['body']) => 1]);
     check($one("SELECT status FROM {$p}jsm_payments WHERE id = {$payId}") === 'partially_refunded' && $one("SELECT refunded_amount FROM {$p}jsm_payments WHERE id = {$payId}") === '99.00', 'manual refund recorded');
@@ -932,6 +947,8 @@ try {
         @unlink(dirname($site) . '/jsm_private/' . $slipPath);
     }
 
+    $db->query("DELETE FROM {$p}jsm_notifications WHERE related_type = 'receipt' AND related_id IN (SELECT id FROM {$p}jsm_receipts WHERE user_id IN ({$idList}))");
+    $db->query("DELETE FROM {$p}jsm_receipts WHERE user_id IN ({$idList})");
     $db->query("DELETE FROM {$p}jsm_notifications WHERE user_id IN ({$idList})
         OR (related_type = 'subscription' AND related_id IN (SELECT id FROM {$p}jsm_subscriptions WHERE user_id IN ({$idList})))
         OR (related_type = 'order' AND related_id IN (SELECT id FROM {$p}jsm_orders WHERE user_id IN ({$idList})))

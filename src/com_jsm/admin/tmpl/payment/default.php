@@ -56,6 +56,17 @@ $form = Route::_('index.php?option=com_jsm');
                 </dl>
             </div>
 
+            <?php if ($this->receipt !== null) : ?>
+                <div class="card mb-3">
+                    <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_('COM_JSM_RECEIPT'); ?></h2></div>
+                    <div class="card-body">
+                        <p class="mb-2"><?php echo Text::_('COM_JSM_HEADING_RECEIPT'); ?> <strong><?php echo $this->escape((string) $this->receipt->receipt_number); ?></strong></p>
+                        <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer"
+                           href="<?php echo Route::_('index.php?option=com_jsm&task=receipt.download&id=' . (int) $this->receipt->id . '&' . Session::getFormToken() . '=1'); ?>"><?php echo Text::_('COM_JSM_RECEIPT_DOWNLOAD'); ?></a>
+                    </div>
+                </div>
+            <?php endif; ?>
+
             <?php if ($p->slip_path) : ?>
                 <div class="card mb-3">
                     <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_('COM_JSM_SLIP'); ?></h2></div>
