@@ -25,8 +25,10 @@
   accepts USD. Then enable donations in the options and create the menu item.
 
 ### Verified
-- PHPUnit 437 tests, 2657 assertions on PHP 8.5.13 and 8.3.13; PHPStan level 6 clean against Joomla 6.2.2.
-- **Not yet run**: installation/upgrade test, live ACL test and a browser walk-through on a Joomla site.
+- PHPUnit 447 tests, 2700 assertions on PHP 8.5.13 and 8.3.13; PHPStan level 6 clean against Joomla 6.2.2.
+- Real 1.12.0 → 1.13.0 upgrade on Joomla 6.0.3: install test 178/178. Clean install on Joomla 6.2.2: 176/176.
+- Live ACL test 284/284 on both sites, with mail to a local sink. No 2C2P call was made.
+- **Not yet run**: a browser walk-through, and a real payment through 2C2P.
 
 ## [1.12.0] - 2026-12-12 (Choose a plan while registering)
 

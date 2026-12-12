@@ -481,7 +481,7 @@ check($code === 0, 'upgrade installer reports success', $code === 0 ? '' : $out)
 check($schema() === $probeVersion, 'schema advanced to ' . $probeVersion, (string) $schema());
 check((int) $one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}jsm_audit_logs' AND INDEX_NAME = 'idx_install_probe'") > 0, 'update SQL applied');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'existing data kept across upgrade');
-check($menus() === 18, 'menu entries not duplicated', (string) $menus());
+check($menus() === 19, 'menu entries not duplicated', (string) $menus());
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 0, 'upgrade keeps an administrator-disabled plugin disabled');
 
 // ---------------------------------------------------------------------------
@@ -497,7 +497,7 @@ check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND f
 check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment'") === 0 && !is_dir($site . '/plugins/jsmpayment/gateway'), 'jsmpayment plugins removed with the package');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_payment_methods WHERE plugin IN ('bank', 'promptpay', 'gateway')") === 3, 'payment method rows retained');
 check(!is_dir($site . '/administrator/components/com_jsm') && !is_dir($site . '/components/com_jsm') && !is_dir($site . '/media/com_jsm'), 'component and media files removed');
-check($jsmTables() === 25, 'all 25 tables retained');
+check($jsmTables() === 26, 'all 26 tables retained');
 check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND folder = 'content' AND element = 'jsm'") && !is_dir($site . '/plugins/content/jsm'), 'plg_content_jsm removed with the package');
 check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND folder = 'task' AND element = 'jsm'") && !is_dir($site . '/plugins/task/jsm'), 'plg_task_jsm removed with the package');
 check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm'") === 0, 'JSM mail templates removed');
