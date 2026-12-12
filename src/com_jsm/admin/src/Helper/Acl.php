@@ -40,6 +40,8 @@ final class Acl
         'receipt.download'        => 'core.manage',
         'receipt.resend'          => 'jsm.payment.approve',
         'automation.run'           => 'jsm.subscription.manage',
+        'grant.complimentary'      => 'jsm.subscription.manage',
+        'grant.offline'            => 'jsm.payment.approve',
     ];
 
     public static function actionFor(string $task): ?string

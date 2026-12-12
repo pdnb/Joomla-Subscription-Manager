@@ -55,7 +55,7 @@ final class OrderService
      * Creates a pending order with one snapshot line. Must run inside a transaction. A renewal may ask for a later
      * payment deadline (expires_at) than order_expiry_hours; an earlier one is ignored.
      *
-     * @param array{user_id: int, member_id: int, subscription_id: ?int, ip_address?: ?string, notes?: ?string, expires_at?: ?\DateTimeImmutable} $header
+     * @param array{user_id: int, member_id: int, subscription_id: ?int, ip_address?: ?string, notes?: ?string, expires_at?: ?\DateTimeImmutable, announce?: bool} $header
      */
     public function create(array $header, OrderType $type, PlanTerms $terms, int $appliedTrialDays, Money $discount, ?object $coupon): int
     {
@@ -134,7 +134,8 @@ final class OrderService
         ]);
 
         // Renewal orders are announced by RenewalService, which knows whether they will be charged automatically.
-        if ($type !== OrderType::Renewal && !$total->isZero()) {
+        // A staff grant (announce = false) is paid in the same transaction: the "please pay" mail would be wrong.
+        if ($type !== OrderType::Renewal && !$total->isZero() && ($header['announce'] ?? true)) {
             $this->notifications?->orderEvent(NotificationEvent::OrderCreated, $orderId, 'order_created:' . $orderId);
         }
 

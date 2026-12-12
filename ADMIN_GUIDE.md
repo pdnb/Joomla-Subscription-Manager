@@ -120,6 +120,32 @@ time; each run is audited. Phase 6 runs it automatically from a scheduled task.
   price and the member pays the difference. The new plan and a fresh period start when it is paid.
   **Downgrades** cost nothing now and take effect at the next renewal; nothing is refunded.
 
+### Granting a membership by hand
+
+For members who paid outside the system (cash at a conference, a transfer to another account) or who should
+get a membership free of charge (honorary members), use **Grant membership**: the toolbar button on *Members*
+and *Subscriptions*, or the button on a member's page. It works for any existing Joomla user; a member record
+is created if the user has none.
+
+1. Choose the **user** and the **plan**. If the user already holds that plan (active, in grace or expired),
+   the grant **renews** it; otherwise a new subscription starts. The page lists the user's current
+   subscriptions.
+2. Choose the type:
+   * **Paid outside the system** (*Approve Payments*): type the **amount received**. It must equal the plan
+     price exactly; part payments can't be recorded. An optional **reference** (receipt book number, transfer
+     reference) can be used only once. JSM records a succeeded payment with the method *Recorded by staff
+     (offline)*, issues a numbered receipt and e-mails it to the member, like any other payment.
+   * **Complimentary** (*Manage Subscriptions*): a **reason** is required. The order total is 0, there is no
+     payment and no receipt. Plans with price 0 can only be granted this way.
+3. **Grant membership.** The end date can't be typed in: it follows the plan's rules, as for a normal
+   payment (a fixed expiry date such as 31 December; renewing early adds whole years; renewing after expiry
+   starts a new period). User groups, history, the audit log and notification e-mails work as usual.
+
+A grant is refused (and nothing is saved) when the member or the subscription is suspended, the plan is
+archived or trashed, a plan change is scheduled for the subscription's next renewal, an order of the
+subscription has a payment waiting for verification (approve or reject that payment instead), or the
+reference was already used. A paid-outside grant can later be refunded with **Record refund** on its payment
+page. The offline method never appears under *Payment Methods* or at checkout.
 ## Orders
 
 **Orders** lists every order (number, member, plan, total, coupon, status, date). Filter by status and type
@@ -286,11 +312,11 @@ Set them in **Options → Permissions** (or on a category). The relevant ones in
 |---|---|
 | Access Administration Interface (`core.manage`) | Open JSM in the administrator. By default only *Administrator* and *Super Users* have it |
 | Create / Edit / Edit State / Delete | Plan, coupon, access rule and download management |
-| Manage Subscriptions (`jsm.subscription.manage`) | Suspend, resume and cancel subscriptions; cancel unpaid orders; run maintenance |
+| Manage Subscriptions (`jsm.subscription.manage`) | Suspend, resume and cancel subscriptions; cancel unpaid orders; run maintenance; grant a membership free of charge |
 | Manage Members (`jsm.member.manage`) | Add and edit members, suspend, reactivate |
 | View Reports (`jsm.reports.view`) | Open the Reports page |
 | Export Data (`jsm.export`) | Member CSV export; report exports also need *View Reports* |
-| Approve Payments (`jsm.payment.approve`) | View slips, approve or reject manual payments, check provider status |
+| Approve Payments (`jsm.payment.approve`) | View slips, approve or reject manual payments, check provider status; grant a membership paid outside the system |
 | Record Refunds (`jsm.payment.refund`) | Refund payments |
 | Bypass Content Restrictions (`jsm.access.bypass`) | Read protected content and download protected files without a subscription (editors, support). Super Users always can |
 

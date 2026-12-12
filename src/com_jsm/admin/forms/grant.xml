@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<form>
+	<fieldset name="grant">
+		<field name="user_id" type="user" label="COM_JSM_FIELD_USER" description="COM_JSM_GRANT_USER_DESC" required="true" validate="UserId" />
+		<field name="plan_id" type="sql" label="COM_JSM_GRANT_PLAN" description="COM_JSM_GRANT_PLAN_DESC" required="true"
+			query="SELECT id AS value, CONCAT(title, ' - ', FORMAT(price, 2), ' ', currency) AS text FROM #__jsm_plans WHERE state IN (0, 1) ORDER BY title" key_field="value" value_field="text">
+			<option value="">COM_JSM_GRANT_SELECT_PLAN</option>
+		</field>
+		<field name="mode" type="radio" label="COM_JSM_GRANT_MODE" default="offline" class="btn-group" required="true" validate="options">
+			<option value="offline">COM_JSM_GRANT_MODE_OFFLINE</option>
+			<option value="complimentary">COM_JSM_GRANT_MODE_COMPLIMENTARY</option>
+		</field>
+		<field name="amount_received" type="text" label="COM_JSM_AMOUNT_RECEIVED" description="COM_JSM_GRANT_AMOUNT_DESC" inputmode="decimal" pattern="[0-9]{1,13}(\.[0-9]{1,2})?" autocomplete="off" showon="mode:offline" />
+		<field name="reference" type="text" label="COM_JSM_GRANT_REFERENCE" description="COM_JSM_GRANT_REFERENCE_DESC" maxlength="191" showon="mode:offline" />
+		<field name="note" type="textarea" label="COM_JSM_GRANT_NOTE" description="COM_JSM_GRANT_NOTE_DESC" rows="3" maxlength="500" />
+	</fieldset>
+</form>

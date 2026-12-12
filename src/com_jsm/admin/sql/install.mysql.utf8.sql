@@ -567,7 +567,8 @@ INSERT IGNORE INTO `#__jsm_payment_methods` (`plugin`, `title`, `description`, `
 ('bank', 'Bank transfer', '', 0, 0, 0, 1, '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
 ('promptpay', 'PromptPay QR', '', 0, 0, 0, 2, '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
 ('gateway', 'Card / online payment', '', 0, 1, 0, 3, '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
-('twoctwop', '2C2P (card / QR / mobile banking)', '', 0, 0, 0, 4, '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP());
+('twoctwop', '2C2P (card / QR / mobile banking)', '', 0, 0, 0, 4, '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP()),
+('offline', 'Recorded by staff (offline)', '', 0, 0, 0, 99, '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP());
 
 -- Receipt numbering counter (locked FOR UPDATE while a receipt is issued).
 INSERT IGNORE INTO `#__jsm_sequences` (`name`, `value`) VALUES ('receipt', 0);

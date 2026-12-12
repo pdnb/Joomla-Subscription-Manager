@@ -1,5 +1,38 @@
 # Changelog
 
+## [1.11.0] - 2026-12-12 (Grant a membership by hand)
+
+### Added
+- **Grant membership** (Members, Subscriptions and the Member page): staff give any existing Joomla user a
+  membership by hand, as J3 staff could by setting a transaction to Success. Two types:
+  - *Paid outside the system* (needs *Approve Payments*): staff type the amount received, which must equal the
+    plan price. JSM records a succeeded payment with the new `offline` method ("Recorded by staff (offline)"),
+    issues the numbered receipt and e-mails it like any other payment. The reference is optional and can be used
+    only once.
+  - *Complimentary* (needs *Manage Subscriptions*): a reason is required; the order total is 0, with no payment
+    and no receipt.
+- The end date always follows the plan's rules (fixed expiry date, whole years on an early renewal, a new
+  period after expiry); it can't be typed in. A plan the user already holds is renewed, any other starts a new
+  subscription. The grant goes through the normal order and fulfilment path, so user groups, history, audit and
+  notifications behave as for a member's own purchase, and the whole grant is one transaction.
+- Refused, with nothing saved: suspended member, suspended subscription on the plan, archived or trashed plan,
+  a plan change scheduled for the next renewal, an order with a payment waiting for verification, a free plan
+  recorded as paid, a wrong amount, a reference already used.
+- Payments recorded this way can be refunded with *Record refund*. The offline method is hidden from Payment
+  Methods and checkout and can't be published or edited.
+- Audit actions `subscription.admin_grant` and `payment.recorded_offline`; ACL tasks `grant.offline`
+  (*Approve Payments*) and `grant.complimentary` (*Manage Subscriptions*).
+- Schema update 1.11.0.sql seeds the `offline` payment method (unpublished, no schema change).
+
+### Changed
+- A staff grant sends no "please pay" e-mail for its order (`OrderService::create()` accepts `announce => false`).
+
+### Verified
+- PHPUnit 422 tests, 2491 assertions on PHP 8.5.13 and 8.3.13; PHPStan level 6 clean against Joomla 6.2.2.
+- Real 1.10.0 → 1.11.0 upgrade on Joomla 6.0.3: install test 162/162 (PHP 8.3) and 164/164 (PHP 8.5, with the
+  new offline-method checks); live test 243/243.
+- Clean install on Joomla 6.2.2: install test 162/162; live test 243/243. Grant form checked in the browser.
+
 ## [1.10.0] - 2026-12-12 (Payment receipts)
 
 ### Added
