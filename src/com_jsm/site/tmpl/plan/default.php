@@ -61,6 +61,11 @@ $plan = $this->plan;
         <a class="btn btn-primary btn-lg" href="<?php echo Route::_('index.php?option=com_jsm&view=checkout&plan_id=' . (int) $plan->id); ?>">
             <?php echo Text::_((int) $plan->trial_days > 0 ? 'COM_JSM_START_TRIAL' : 'COM_JSM_SUBSCRIBE'); ?>
         </a>
+        <?php if ($this->canRegister) : ?>
+            <a class="btn btn-outline-primary btn-lg jsm-register-to-subscribe" href="<?php echo Route::_('index.php?option=com_users&view=registration&plan_id=' . (int) $plan->id); ?>">
+                <?php echo Text::_('COM_JSM_REGISTER_TO_SUBSCRIBE'); ?>
+            </a>
+        <?php endif; ?>
     </p>
 
     <p><a href="<?php echo Route::_('index.php?option=com_jsm&view=plans'); ?>">&larr; <?php echo Text::_('COM_JSM_BACK_TO_PLANS'); ?></a></p>

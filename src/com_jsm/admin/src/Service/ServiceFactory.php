@@ -153,7 +153,7 @@ final class ServiceFactory
 
     public function members(): MemberService
     {
-        return new MemberService($this->db, $this->clock, $this->auditLog(), $this->userGroups());
+        return new MemberService($this->db, $this->clock, $this->auditLog(), $this->userGroups(), $this->planCatalog());
     }
 
     public function coupons(): CouponService

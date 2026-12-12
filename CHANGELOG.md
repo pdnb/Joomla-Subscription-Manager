@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.12.0] - 2026-12-12 (Choose a plan while registering)
+
+### Added
+- **Membership plan on the Joomla registration form** (System - JSM plugin): an optional list of the plans visible to
+  guests in the current language, default "No membership now". `?plan_id=N` preselects a plan.
+- The choice is stored on the member (`signup_plan_id`, `signup_plan_at`; schema update `1.12.0.sql`). With
+  *New User Account Activation* = None the new user is signed in right after registering (as J3 did, only when a plan
+  was chosen) and sent to checkout once; with e-mail or administrator activation the redirect happens at the first
+  login. The choice is used once and expires after 30 days; a plan the user already holds, a suspended member, or a plan
+  no longer published is skipped. A forged or hidden plan id is ignored and never blocks registration; any JSM error
+  is logged and cannot break account creation. Joomla still sends its own registration mails.
+- **Register to subscribe** button on the plan page for guests, shown only when Joomla allows registration.
+- A guest sent from checkout (or a stale checkout POST) to log in returns to that plan's checkout, and the registration
+  form preselects the plan.
+- Audit action `member.signup_plan`.
+
+### Verified
+- PHPUnit 432 tests, 2534 assertions on PHP 8.5.13 and 8.3.13; PHPStan level 6 clean against Joomla 6.2.2.
+- Real 1.11.0 → 1.12.0 upgrade on Joomla 6.0.3: install test 166/166; live test 253/253 (registration sub-steps
+  skipped there because that site's mailer could reach a real server).
+- Clean install on Joomla 6.2.2 with mail to a local SMTP sink: install test 164/164; live test 265/265, including
+  registration with activation None and Administrator.
+
 ## [1.11.0] - 2026-12-12 (Grant a membership by hand)
 
 ### Added

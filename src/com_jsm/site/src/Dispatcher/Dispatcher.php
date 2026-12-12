@@ -52,6 +52,15 @@ class Dispatcher extends ComponentDispatcher
 
         if (($user === null || $user->guest) && $this->app instanceof SiteApplication) {
             $return = base64_encode(Uri::getInstance()->toString());
+            $planId = $this->input->getInt('plan_id', 0);
+
+            // A guest sent to log in for a plan (the checkout page, or its form posted after the session ended) comes
+            // back to that checkout, and Joomla's "Create an account" link preselects the plan on the registration form.
+            if ($planId > 0 && ($view === 'checkout' || strtolower($this->input->getCmd('task', '')) === 'checkout.place')) {
+                $this->app->setUserState('com_jsm.signup_plan', $planId);
+                $return = base64_encode(Route::_('index.php?option=com_jsm&view=checkout&plan_id=' . $planId, false, Route::TLS_IGNORE, true));
+            }
+
             $this->app->enqueueMessage(Text::_('COM_JSM_LOGIN_REQUIRED'), 'notice');
             $this->app->redirect(Route::_('index.php?option=com_users&view=login&return=' . urlencode($return), false));
         }

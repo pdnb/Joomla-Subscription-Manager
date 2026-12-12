@@ -101,6 +101,9 @@ return new class () implements InstallerScriptInterface {
         // added in 1.5.0
         ['#__jsm_notifications', 'locked_until', "ADD COLUMN `locked_until` datetime DEFAULT NULL COMMENT 'Claimed by a sender until then (crash-safe)' AFTER `next_attempt_at`"],
         ['#__jsm_notifications', 'modified', 'ADD COLUMN `modified` datetime DEFAULT NULL AFTER `created`'],
+        // added in 1.12.0 (plan chosen on the registration form)
+        ['#__jsm_members', 'signup_plan_id', "ADD COLUMN `signup_plan_id` int unsigned DEFAULT NULL COMMENT 'Plan chosen on the registration form; used once' AFTER `suspend_reason`"],
+        ['#__jsm_members', 'signup_plan_at', "ADD COLUMN `signup_plan_at` datetime DEFAULT NULL COMMENT 'When it was chosen (UTC); expires after 30 days' AFTER `signup_plan_id`"],
     ];
 
     /**

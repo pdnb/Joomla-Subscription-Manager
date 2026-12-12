@@ -146,6 +146,22 @@ archived or trashed, a plan change is scheduled for the subscription's next rene
 subscription has a payment waiting for verification (approve or reject that payment instead), or the
 reference was already used. A paid-outside grant can later be refunded with **Record refund** on its payment
 page. The offline method never appears under *Payment Methods* or at checkout.
+## Plan choice on the registration form
+
+The Joomla registration form gets an optional **Membership plan** list (added by the System - JSM plugin), showing the
+published plans that guests can see in the current language. It depends on two options of **Users > Options**:
+
+* **Allow User Registration** must be Yes, or there is no registration form. The plan page then hides its
+  "Register to subscribe" button.
+* **New User Account Activation** decides what happens next. *None*: the new user is signed in right after
+  registering and sent to checkout for the chosen plan. *Self* or *Administrator*: the choice is stored on the member
+  and the user is sent to checkout the first time they log in after activation. Users who chose no plan are
+  not signed in automatically.
+
+The choice is used once, expires after 30 days, and is ignored for suspended members or a plan the user already
+holds. A plan id that is hidden, unpublished or archived is ignored without an error. The list is not shown when no
+plan is visible to guests. Registration mails are Joomla's own and are not changed.
+
 ## Orders
 
 **Orders** lists every order (number, member, plan, total, coupon, status, date). Filter by status and type

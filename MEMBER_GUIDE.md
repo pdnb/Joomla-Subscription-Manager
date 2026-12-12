@@ -26,6 +26,18 @@ choose to renew automatically.
 
 **My Orders** lists your orders and their status; open one to see what you ordered and what you paid.
 
+## Subscribing while you register
+
+If the site lets visitors create an account, the registration form has an optional **Membership plan** list. Pick a
+plan (or leave "No membership now") and finish registering:
+
+* If accounts are active at once, you are signed in and taken straight to checkout for that plan.
+* If you must confirm your e-mail address or wait for an administrator, you are taken to checkout the first time you
+  sign in afterwards. The choice is kept for 30 days and used once.
+
+On a plan's page, **Register to subscribe** opens the registration form with that plan already chosen. If you
+click Subscribe while signed out, you are asked to log in and then return to that checkout.
+
 ## Paying
 
 Open your order and choose how to pay:

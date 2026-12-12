@@ -14,6 +14,7 @@ use Jsm\Component\Jsm\Administrator\Domain\StateConflictException;
 use Jsm\Component\Jsm\Administrator\Domain\ValidationException;
 use Jsm\Component\Jsm\Administrator\Helper\Services;
 use Jsm\Component\Jsm\Site\Helper\CurrentBuyer;
+use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
@@ -39,7 +40,12 @@ class CheckoutController extends BaseController
         $buyer  = CurrentBuyer::from($this->app);
 
         if ($buyer === null) {
-            $this->setRedirect(Route::_('index.php?option=com_users&view=login', false), Text::_('COM_JSM_LOGIN_REQUIRED'), 'notice');
+            // Back to this plan's checkout after logging in (or registering, which the form preselects).
+            if ($this->app instanceof CMSApplication) {
+                $this->app->setUserState('com_jsm.signup_plan', $planId);
+            }
+            $return = base64_encode(Route::_('index.php?option=com_jsm&view=checkout&plan_id=' . $planId, false, Route::TLS_IGNORE, true));
+            $this->setRedirect(Route::_('index.php?option=com_users&view=login&return=' . urlencode($return), false), Text::_('COM_JSM_LOGIN_REQUIRED'), 'notice');
 
             return;
         }

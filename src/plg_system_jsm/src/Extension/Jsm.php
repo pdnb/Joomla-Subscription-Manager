@@ -11,21 +11,29 @@ namespace Jsm\Plugin\System\Jsm\Extension;
 
 use Jsm\Component\Jsm\Administrator\Access\AccessGate;
 use Jsm\Component\Jsm\Administrator\Domain\AccessDecision;
+use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
 use Jsm\Component\Jsm\Administrator\Domain\ResourceType;
 use Jsm\Component\Jsm\Administrator\Domain\RestrictionMode;
 use Jsm\Component\Jsm\Administrator\Extension\JsmComponent;
+use Jsm\Component\Jsm\Administrator\Helper\JsmHtml;
 use Jsm\Component\Jsm\Administrator\Service\SubscriptionAccessService;
 use Joomla\Application\WebApplicationInterface;
+use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Application\SiteApplication;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Document\FeedDocument;
 use Joomla\CMS\Event\Application\AfterDispatchEvent;
 use Joomla\CMS\Event\Application\AfterRenderEvent;
 use Joomla\CMS\Event\Application\AfterRouteEvent;
+use Joomla\CMS\Event\Model\PrepareFormEvent;
 use Joomla\CMS\Event\Module\AfterCleanModuleListEvent;
 use Joomla\CMS\Event\PageCache\IsExcludedEvent;
 use Joomla\CMS\Event\User\AfterDeleteEvent;
+use Joomla\CMS\Event\User\AfterLoginEvent;
+use Joomla\CMS\Event\User\AfterSaveEvent;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Menu\MenuItem;
@@ -33,6 +41,8 @@ use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Router\Router;
 use Joomla\CMS\Uri\Uri;
+use Joomla\CMS\User\User;
+use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Event\SubscriberInterface;
 
 // phpcs:disable PSR1.Files.SideEffects
@@ -55,6 +65,14 @@ final class Jsm extends CMSPlugin implements SubscriberInterface
 {
     private const MARKER = 'jsm_locked';
 
+    /** User state: plan chosen by a guest on the way to login; offered on the registration form. */
+    public const STATE_PLAN = 'com_jsm.signup_plan';
+
+    /** User state: plan to send the signed-in user to checkout for, once. */
+    private const STATE_REDIRECT = 'com_jsm.signup_redirect';
+
+    private const PLAN_LIFETIME_DAYS = 30;
+
     /** Pages that must stay reachable for the redirect after a refusal. */
     private const ALWAYS_OPEN = ['com_users' => null, 'com_jsm' => ['plans', 'plan']];
 
@@ -67,6 +85,9 @@ final class Jsm extends CMSPlugin implements SubscriberInterface
     {
         return [
             'onUserAfterDelete'      => 'onUserAfterDelete',
+            'onContentPrepareForm'   => 'onContentPrepareForm',
+            'onUserAfterSave'        => 'onUserAfterSave',
+            'onUserAfterLogin'       => 'onUserAfterLogin',
             'onAfterRoute'           => 'onAfterRoute',
             'onAfterCleanModuleList' => 'onAfterCleanModuleList',
             'onAfterDispatch'        => 'onAfterDispatch',
@@ -105,7 +126,12 @@ final class Jsm extends CMSPlugin implements SubscriberInterface
 
     public function onAfterRoute(AfterRouteEvent $event): void
     {
-        $app    = $this->getApplication();
+        $app = $this->getApplication();
+
+        if ($app instanceof SiteApplication) {
+            $this->redirectToCheckout($app);
+        }
+
         $access = $this->access();
 
         if (!$app instanceof SiteApplication || $access === null || !$access->hasRules(ResourceType::Article, ResourceType::Category, ResourceType::Menu)) {
@@ -196,6 +222,214 @@ final class Jsm extends CMSPlugin implements SubscriberInterface
         if ($format === 'feed') {
             $this->watchFeedLinks($access, $userId, $bypass);
         }
+    }
+
+    /**
+     * Adds the optional "membership plan" list to the Joomla registration form. The list holds the plans the public
+     * can see right now (published, guest/public view levels, current language); with none, the form is untouched.
+     */
+    public function onContentPrepareForm(PrepareFormEvent $event): void
+    {
+        $app = $this->getApplication();
+
+        if (!$app instanceof SiteApplication || $event->getForm()->getName() !== 'com_users.registration') {
+            return;
+        }
+
+        try {
+            $services = AccessGate::services($app);
+
+            if ($services === null) {
+                return;
+            }
+
+            $plans = $services->planCatalog()->listPublished(self::guestLevels(), self::language($app));
+
+            if ($plans === []) {
+                return;
+            }
+
+            AccessGate::loadLanguage($app);
+            $this->loadLanguage();
+
+            $wanted   = $app->getInput()->getInt('plan_id', 0) ?: (int) $app->getUserState(self::STATE_PLAN, 0);
+            $ids      = array_map(static fn (object $p): int => (int) $p->id, $plans);
+            $selected = \in_array($wanted, $ids, true) ? $wanted : 0;
+            $esc      = static fn (string $s): string => htmlspecialchars($s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+
+            $options = '<option value="0">' . $esc(Text::_('PLG_SYSTEM_JSM_REGISTER_PLAN_NONE')) . '</option>';
+
+            foreach ($plans as $plan) {
+                $price = $plan->plan_type === 'free' || (float) $plan->price === 0.0
+                    ? Text::_('COM_JSM_PRICE_FREE')
+                    : html_entity_decode(JsmHtml::money((string) $plan->price, (string) $plan->currency), ENT_QUOTES, 'UTF-8');
+                $options .= '<option value="' . (int) $plan->id . '">' . $esc((string) $plan->title . ' (' . $price . ')') . '</option>';
+            }
+
+            $event->getForm()->load(
+                '<form><fields name="jsm"><fieldset name="jsm" label="PLG_SYSTEM_JSM_REGISTER_FIELDSET">'
+                . '<field name="plan_id" type="list" label="PLG_SYSTEM_JSM_REGISTER_PLAN_LABEL" description="PLG_SYSTEM_JSM_REGISTER_PLAN_DESC"'
+                . ' default="' . $selected . '" filter="integer">' . $options . '</field>'
+                . '</fieldset></fields></form>'
+            );
+        } catch (\Throwable $e) {
+            Log::add('JSM: registration plan list unavailable: ' . $e->getMessage(), Log::ERROR, 'jsm');
+        }
+    }
+
+    /**
+     * Remembers the plan chosen on the registration form and, when Joomla does not require activation, signs the new
+     * user in (as J3 did) so the next page can send them to checkout. It never redirects here: Joomla still sends
+     * its registration mails after this event. Any JSM failure is logged and must not break account creation.
+     */
+    public function onUserAfterSave(AfterSaveEvent $event): void
+    {
+        $app = $this->getApplication();
+
+        if (!$app instanceof SiteApplication || !$event->getIsNew() || !$event->getSavingResult()) {
+            return;
+        }
+
+        $input = $app->getInput();
+
+        // By the time the user is saved, Joomla's dispatcher has split "registration.register" into the controller and
+        // the bare task "register" in the input; accept either form.
+        if ($input->getMethod() !== 'POST' || $input->getCmd('option', '') !== 'com_users' || !\in_array(strtolower($input->getCmd('task', '')), ['registration.register', 'register'], true)) {
+            return;
+        }
+
+        try {
+            $user   = $event->getUser();
+            $userId = (int) ($user['id'] ?? 0);
+            $jform  = $input->post->get('jform', [], 'array');
+            $jsm    = \is_array($user['jsm'] ?? null) ? $user['jsm'] : (\is_array($jform['jsm'] ?? null) ? $jform['jsm'] : []);
+            $planId = (int) ($jsm['plan_id'] ?? 0);
+
+            if ($userId <= 0 || $planId <= 0) {
+                return;
+            }
+
+            $services = AccessGate::services($app);
+
+            if ($services === null || !$services->members()->rememberSignupPlan($userId, $planId, self::guestLevels(), self::language($app))) {
+                return;
+            }
+
+            $password = (string) ($jform['password1'] ?? '');
+
+            // The event's user array may not carry "block"; read the saved account instead.
+            $saved = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($userId);
+
+            if ((int) ComponentHelper::getParams('com_users')->get('useractivation') === 0 && (int) $saved->id === $userId && (int) $saved->block === 0 && $password !== '') {
+                $app->login(['username' => (string) ($user['username'] ?? ''), 'password' => $password], ['silent' => true]);
+            }
+        } catch (\Throwable $e) {
+            Log::add('JSM: could not record the registration plan: ' . $e->getMessage(), Log::ERROR, 'jsm');
+        }
+    }
+
+    /**
+     * The first login of a user with a remembered plan flags a one-time redirect to checkout for it (see
+     * redirectToCheckout). The plan is used once and expires after 30 days; a member who already holds it, or
+     * is suspended, is not sent.
+     */
+    public function onUserAfterLogin(AfterLoginEvent $event): void
+    {
+        $app = $this->getApplication();
+
+        if (!$app instanceof SiteApplication) {
+            return;
+        }
+
+        try {
+            $user = $event->getOptions()['user'] ?? null;
+
+            if (!$user instanceof User || $user->guest || (int) $user->id <= 0) {
+                return;
+            }
+
+            $services = AccessGate::services($app);
+
+            if ($services === null) {
+                return;
+            }
+
+            $members = $services->members();
+            $planId  = $members->takeSignupPlan((int) $user->id, $services->clock()->now()->modify('-' . self::PLAN_LIFETIME_DAYS . ' days'));
+
+            if ($planId === null || $members->holdsPlan((int) $user->id, $planId) || !$members->isActiveOrNew((int) $user->id)) {
+                return;
+            }
+
+            // Only if the plan can still be bought by this user.
+            $services->planCatalog()->getPublished($planId, array_values(array_map('intval', $user->getAuthorisedViewLevels())), self::language($app));
+            $app->setUserState(self::STATE_REDIRECT, $planId);
+        } catch (NotFoundException) {
+            // The plan was withdrawn since registration: nothing to offer.
+        } catch (\Throwable $e) {
+            Log::add('JSM: could not prepare the checkout redirect: ' . $e->getMessage(), Log::ERROR, 'jsm');
+        }
+    }
+
+    /** Sends a signed-in user to checkout once for the plan they chose when registering. */
+    private function redirectToCheckout(SiteApplication $app): void
+    {
+        $planId = (int) $app->getUserState(self::STATE_REDIRECT, 0);
+
+        if ($planId <= 0) {
+            return;
+        }
+
+        $user  = $app->getIdentity();
+        $input = $app->getInput();
+
+        if ($user === null || $user->guest) {
+            return;
+        }
+
+        // Not a page view we should interrupt: leave the flag for the next one.
+        if (
+            $input->getMethod() !== 'GET' || $input->getCmd('format', 'html') !== 'html' || $input->getCmd('task', '') !== ''
+            || $input->getCmd('tmpl', '') === 'component'
+        ) {
+            return;
+        }
+
+        $checkout = $input->getCmd('option', '') === 'com_jsm' && $input->getCmd('view', '') === 'checkout';
+
+        // The flag is cleared before redirecting, so the redirect happens once whatever follows.
+        $app->setUserState(self::STATE_REDIRECT, null);
+
+        if ($checkout) {
+            return;
+        }
+
+        try {
+            $services = AccessGate::services($app);
+            $plan     = $services?->planCatalog()->getPublished($planId, array_values(array_map('intval', $user->getAuthorisedViewLevels())), self::language($app));
+        } catch (\Throwable) {
+            return;
+        }
+
+        if ($plan === null) {
+            return;
+        }
+
+        $this->loadLanguage();
+        $app->enqueueMessage(Text::sprintf('PLG_SYSTEM_JSM_REGISTER_COMPLETE_MEMBERSHIP', (string) $plan->title), 'notice');
+        $app->setHeader('Cache-Control', 'no-store, private', true);
+        $app->redirect(Route::_('index.php?option=com_jsm&view=checkout&plan_id=' . $planId, false), 303);
+    }
+
+    /** @return list<int> view levels of a visitor who is not signed in */
+    private static function guestLevels(): array
+    {
+        return array_values(array_map('intval', Access::getAuthorisedViewLevels(0)));
+    }
+
+    private static function language(SiteApplication $app): ?string
+    {
+        return Multilanguage::isEnabled() ? $app->getLanguage()->getTag() : null;
     }
 
     /** Protected modules the visitor may not see are dropped before Joomla renders (or caches) them. */

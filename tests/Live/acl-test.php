@@ -922,6 +922,120 @@ try {
     $db->query("DELETE FROM {$p}jsm_audit_logs WHERE entity_type = 'payment_method' AND entity_id = {$offMethod}");
 
     // -------------------------------------------------------------------------------------------------
+    step('Choose a plan while registering (1.12.0)');
+    // Joomla sends its registration and activation mails itself, synchronously. Registering is only done when the
+    // site cannot deliver mail anywhere real: mail off, or SMTP into the local sink (127.0.0.1/localhost:2525).
+    $mailOnline = preg_match('/public \$mailonline\s*=\s*(true|false|1|0)\b/i', $config, $mm) ? in_array(strtolower($mm[1]), ['true', '1'], true) : true;
+    $smtpPort   = preg_match('/public \$smtpport\s*=\s*\'?(\d+)/', $config, $mm) ? (int) $mm[1] : 0;
+    $mailSafe   = !$mailOnline || ($val('mailer') === 'smtp' && in_array($val('smtphost'), ['127.0.0.1', 'localhost'], true) && $smtpPort === 2525);
+    echo '  mail: mailonline=' . ($mailOnline ? 'true' : 'false') . ' mailer=' . $val('mailer') . ' smtp=' . $val('smtphost') . ':' . $smtpPort . ' -> ' . ($mailSafe ? 'safe, registering users' : 'NOT SAFE, registration sub-steps skipped') . "\n";
+
+    $usersRow    = $row("SELECT params FROM {$p}extensions WHERE type = 'component' AND element = 'com_users'");
+    $usersParams = (string) ($usersRow['params'] ?? '');
+    $setUsers    = static function (int $allow, int $activation) use ($db, $p, $usersParams): void {
+        $cur                          = json_decode($usersParams !== '' ? $usersParams : '{}', true);
+        $cur                          = is_array($cur) ? $cur : [];
+        $cur['allowUserRegistration'] = $allow;
+        $cur['useractivation']        = $activation;
+        $db->query("UPDATE {$p}extensions SET params = '" . $db->real_escape_string((string) json_encode($cur)) . "' WHERE type = 'component' AND element = 'com_users'");
+    };
+
+    $mkPlan = static function (string $label, int $state, int $access) use ($db, $p, $suffix, &$planIds): int {
+        $db->query("INSERT INTO {$p}jsm_plans (title, alias, plan_type, price, currency, interval_unit, interval_count, trial_days, allow_auto_renew, state, access, language, created, modified)
+            VALUES ('Signup {$label} {$suffix}', 'signup-{$label}-{$suffix}', 'monthly', 120.00, 'THB', 'month', 1, 0, 0, {$state}, {$access}, '*', UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+
+        return $planIds[] = (int) $db->insert_id;
+    };
+    $sgPlan     = $mkPlan('visible', 1, 1);
+    $sgHidden   = $mkPlan('hidden', 1, 2);
+    $sgArchived = $mkPlan('archived', 2, 1);
+    $sgTitle    = "Signup visible {$suffix}";
+    $selected   = static fn (string $html, int $planId): bool => preg_match('/<option value="' . $planId . '"[^>]*\bselected\b/', $html) === 1;
+    $register   = static function (Browser $b, string $key, int $planId) use ($suffix, $pass): array {
+        $page = $b->request('index.php?option=com_users&view=registration');
+        $name = "jsmt_{$key}_{$suffix}";
+
+        return $b->request('index.php?option=com_users&task=registration.register', [
+            Browser::token($page['body']) => 1,
+            'jform' => [
+                'name' => "JSM Signup {$key}", 'username' => $name, 'password1' => $pass, 'password2' => $pass,
+                'email1' => $name . '@example.invalid', 'email2' => $name . '@example.invalid', 'jsm' => ['plan_id' => (string) $planId],
+            ],
+        ]);
+    };
+    $userRow    = static fn (string $key): ?array => $row("SELECT id, block FROM {$p}users WHERE username = 'jsmt_{$key}_{$suffix}'");
+    $signupPlan = static fn (string $key): ?string => $one("SELECT signup_plan_id FROM {$p}jsm_members WHERE user_id = (SELECT id FROM {$p}users WHERE username = 'jsmt_{$key}_{$suffix}')");
+    $signedIn   = static fn (Browser $b): bool => str_contains($b->request('index.php?option=com_users&view=login')['body'], 'user.logout');
+
+    $setUsers(1, 0);
+
+    // The plan page offers registration only when Joomla allows it (no mail involved).
+    $guest = new Browser($url);
+    $page  = $guest->request('index.php?option=com_jsm&view=plan&id=' . $sgPlan);
+    check($page['status'] === 200 && str_contains($page['body'], 'jsm-register-to-subscribe') && preg_match('#(view=registration|/users/registration)[^"]*plan_id=' . $sgPlan . '\b#', $page['body']) === 1, 'plan page shows "Register to subscribe" to a guest when registration is allowed');
+    $member = new Browser($url);
+    check($member->siteLogin($uname('reg2'), $pass) && !str_contains($member->request('index.php?option=com_jsm&view=plan&id=' . $sgPlan)['body'], 'jsm-register-to-subscribe'), 'plan page hides it from a signed-in user');
+    $setUsers(0, 0);
+    check(!str_contains($guest->request('index.php?option=com_jsm&view=plan&id=' . $sgPlan)['body'], 'jsm-register-to-subscribe'), 'plan page hides it when registration is off');
+    $setUsers(1, 0);
+
+    // The registration form lists only what the public may buy, and preselects.
+    $form = $guest->request('index.php?option=com_users&view=registration');
+    check(str_contains($form['body'], 'name="jform[jsm][plan_id]"') && str_contains($form['body'], $sgTitle) && str_contains($form['body'], 'No membership now'), 'registration form lists the public plan and "No membership now"');
+    check(!str_contains($form['body'], "Signup hidden {$suffix}") && !str_contains($form['body'], "Signup archived {$suffix}"), 'members-only and archived plans are not listed');
+    check(!$selected($form['body'], $sgPlan), 'nothing preselected by default');
+    check($selected($guest->request('index.php?option=com_users&view=registration&plan_id=' . $sgPlan)['body'], $sgPlan), '?plan_id= preselects the plan');
+    check(!$selected($guest->request('index.php?option=com_users&view=registration&plan_id=' . $sgHidden)['body'], $sgHidden), 'a hidden plan id in the URL is not selectable');
+
+    // A guest posting checkout.place goes to login with a return to that checkout, and the form remembers the plan.
+    $g2   = new Browser($url);
+    $post = $g2->request('index.php?option=com_jsm&task=checkout.place', ['plan_id' => $sgPlan], false);
+    $loc  = preg_match('/^Location:\s*(\S+)/mi', $post['headers'], $mm) ? $mm[1] : '';
+    parse_str((string) parse_url($loc, PHP_URL_QUERY), $q);
+    $ret  = base64_decode(urldecode((string) ($q['return'] ?? '')), true) ?: '';
+    check(str_contains($loc, 'login') && $ret !== '' && str_contains($ret, 'checkout') && str_contains($ret, 'plan_id=' . $sgPlan), 'guest POST to checkout.place lands on login with a return to that checkout', $loc);
+    check($selected($g2->request('index.php?option=com_users&view=registration')['body'], $sgPlan), 'registering after being sent to login preselects the plan');
+
+    if (!$mailSafe) {
+        echo "  [SKIP] registration sub-steps (register with a plan, activation none/admin, no plan, forged plan): this site could send real mail; point mailer at the local SMTP sink on port 2525 or switch mail off to run them\n";
+    } else {
+        // 1. Activation none: signed in at once, then sent to checkout once.
+        $b1  = new Browser($url);
+        $res = $register($b1, 'sg1', $sgPlan);
+        $u1  = $userRow('sg1');
+        check($u1 !== null && (int) $u1['block'] === 0, 'user registered with a plan (activation none)');
+        check(str_contains($res['url'], 'checkout') && str_contains($res['body'], $sgTitle), 'registering with a plan lands on checkout for it', $res['url']);
+        check($signedIn($b1) && !str_contains($b1->request('index.php?option=com_users&view=login')['url'], 'checkout'), 'the new user is signed in and the redirect happens only once');
+        check($signupPlan('sg1') === null && (int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'member.signup_plan' AND actor_id = " . (int) ($u1['id'] ?? 0)) === 1, 'remembered plan used up and the choice audited');
+
+        // 2. Admin activation: remembered, not signed in, redirected after the first login only.
+        $setUsers(1, 2);
+        $b2  = new Browser($url);
+        $register($b2, 'sg2', $sgPlan);
+        $u2  = $userRow('sg2');
+        check($u2 !== null && (int) $u2['block'] === 1 && $signupPlan('sg2') === (string) $sgPlan && !$signedIn($b2), 'admin activation: plan remembered, user blocked and not signed in');
+        $db->query("UPDATE {$p}users SET block = 0, activation = '' WHERE id = " . (int) $u2['id']);
+        $login = $b2->request('index.php?option=com_users&view=login');
+        $r     = $b2->request('index.php?option=com_users&task=user.login', ['username' => $uname('sg2'), 'password' => $pass, 'return' => base64_encode($url . '/index.php'), Browser::token($login['body']) => 1]);
+        check(str_contains($r['url'], 'checkout') && str_contains($r['body'], $sgTitle), 'first login after activation goes to checkout for the plan', $r['url']);
+        check(!str_contains($b2->request('index.php?option=com_users&view=login')['url'], 'checkout') && $signupPlan('sg2') === null, 'the second page view is not redirected and the plan is gone');
+        $setUsers(1, 0);
+
+        // 3. No membership now.
+        $b3 = new Browser($url);
+        $register($b3, 'sg3', 0);
+        check($userRow('sg3') !== null && $signupPlan('sg3') === null && !$signedIn($b3), 'registering with "No membership now" remembers nothing and does not sign in');
+        check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'member.signup_plan' AND actor_id = " . (int) ($userRow('sg3')['id'] ?? 0)) === 0, 'and writes no signup audit row');
+
+        // 4. Forged plan ids are ignored; registration still succeeds.
+        foreach (['sg4' => $sgHidden, 'sg5' => $sgArchived, 'sg6' => 99999999] as $key => $forged) {
+            $bx = new Browser($url);
+            $register($bx, $key, $forged);
+            check($userRow($key) !== null && $signupPlan($key) === null && !$signedIn($bx), 'forged plan id ' . $forged . ' ignored, account still created');
+        }
+    }
+
+    // -------------------------------------------------------------------------------------------------
     step('Joomla user deletion (plg_system_jsm)');
     $userList = $su->request('administrator/index.php?option=com_users&view=users');
     $su->request('administrator/index.php?option=com_users&view=users', ['task' => 'users.delete', 'cid' => [$ids['reg']], 'boxchecked' => 1, Browser::token($userList['body']) => 1]);
@@ -993,6 +1107,18 @@ try {
         if ((int) $one("SELECT COUNT(*) FROM {$p}users WHERE id = " . $ids[$key]) > 0) {
             $cli('user:delete --username=' . $uname($key));
         }
+    }
+
+    // Registration step: put the com_users options back whatever happened, then remove the users it registered.
+    if (isset($usersParams)) {
+        $db->query("UPDATE {$p}extensions SET params = '" . $db->real_escape_string($usersParams) . "' WHERE type = 'component' AND element = 'com_users'");
+    }
+
+    $res = $db->query("SELECT id, username FROM {$p}users WHERE username LIKE 'jsmt\\_sg%\\_{$suffix}'");
+
+    foreach ($res ? $res->fetch_all() : [] as [$sgId, $sgName]) {
+        $ids['sg' . $sgId] = (int) $sgId;
+        $cli('user:delete --username=' . escapeshellarg((string) $sgName));
     }
 
     $idList = implode(',', $ids);

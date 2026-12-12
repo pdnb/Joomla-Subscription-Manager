@@ -15,6 +15,7 @@ use Jsm\Component\Jsm\Administrator\Domain\MemberProfile;
 use Jsm\Component\Jsm\Administrator\Domain\MemberStatus;
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
 use Jsm\Component\Jsm\Administrator\Domain\StateConflictException;
+use Jsm\Component\Jsm\Administrator\Domain\SubscriptionStatus;
 use Jsm\Component\Jsm\Administrator\Domain\ValidationException;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
@@ -28,7 +29,8 @@ final class MemberService
         private readonly DatabaseInterface $db,
         private readonly Clock $clock,
         private readonly AuditLogService $audit,
-        private readonly ?UserGroupSync $groups = null
+        private readonly ?UserGroupSync $groups = null,
+        private readonly ?PlanCatalogService $catalog = null
     ) {
     }
 
@@ -241,6 +243,106 @@ final class MemberService
         $row = (array) $this->get($memberId);
 
         return array_intersect_key($row, array_flip(MemberProfile::FIELDS));
+    }
+
+    /**
+     * Remembers the plan a visitor picked on the registration form, to be offered at their first login. Only a
+     * plan the public could see right now (published, guest/public view levels, current language) is accepted;
+     * anything else is ignored. Never throws for a bad plan id: registration must not depend on it.
+     *
+     * @param list<int> $viewLevels view levels of a guest
+     * @return bool true when the plan was remembered
+     */
+    public function rememberSignupPlan(int $userId, int $planId, array $viewLevels, ?string $language): bool
+    {
+        if ($planId <= 0 || $this->catalog === null) {
+            return false;
+        }
+
+        try {
+            $this->catalog->getPublished($planId, $viewLevels, $language);
+        } catch (NotFoundException) {
+            return false;
+        }
+
+        $memberId = $this->ensureMember($userId);
+        $now      = $this->clock->now()->format(DateRange::DB_FORMAT);
+
+        $this->db->setQuery(
+            $this->db->createQuery()
+                ->update($this->db->quoteName('#__jsm_members'))
+                ->set($this->db->quoteName('signup_plan_id') . ' = :plan')
+                ->set($this->db->quoteName('signup_plan_at') . ' = :at')
+                ->where($this->db->quoteName('id') . ' = :id')
+                ->bind(':plan', $planId, ParameterType::INTEGER)
+                ->bind(':at', $now)
+                ->bind(':id', $memberId, ParameterType::INTEGER)
+        )->execute();
+
+        $this->audit->record('member.signup_plan', 'member', $memberId, AuditLogService::ACTOR_USER, $userId, null, ['plan_id' => $planId]);
+
+        return true;
+    }
+
+    /**
+     * Returns the remembered registration plan and forgets it in the same transaction, so it is used at most once.
+     * Null when there is none, or it was remembered before $notBefore (it then expires and is cleared too).
+     */
+    public function takeSignupPlan(int $userId, \DateTimeImmutable $notBefore): ?int
+    {
+        $this->db->transactionStart();
+
+        try {
+            $row = $this->db->setQuery(
+                'SELECT id, signup_plan_id, signup_plan_at FROM ' . $this->db->quoteName('#__jsm_members')
+                . ' WHERE ' . $this->db->quoteName('user_id') . ' = ' . (int) $userId . ' AND ' . $this->db->quoteName('signup_plan_id') . ' IS NOT NULL FOR UPDATE'
+            )->loadObject();
+
+            if (!$row) {
+                $this->db->transactionCommit();
+
+                return null;
+            }
+
+            $this->db->setQuery(
+                'UPDATE ' . $this->db->quoteName('#__jsm_members') . ' SET ' . $this->db->quoteName('signup_plan_id') . ' = NULL, '
+                . $this->db->quoteName('signup_plan_at') . ' = NULL WHERE ' . $this->db->quoteName('id') . ' = ' . (int) $row->id
+            )->execute();
+            $this->db->transactionCommit();
+        } catch (\Throwable $e) {
+            $this->db->transactionRollback();
+            throw $e;
+        }
+
+        $at = $row->signup_plan_at === null ? null : new \DateTimeImmutable((string) $row->signup_plan_at, new \DateTimeZone('UTC'));
+
+        return $at !== null && $at >= $notBefore ? (int) $row->signup_plan_id : null;
+    }
+
+    /** True when the user already holds the plan: an active, grace or suspended subscription. */
+    public function holdsPlan(int $userId, int $planId): bool
+    {
+        $statuses = [SubscriptionStatus::Active->value, SubscriptionStatus::Grace->value, SubscriptionStatus::Suspended->value];
+
+        return (int) $this->db->setQuery(
+            $this->db->createQuery()
+                ->select('COUNT(*)')
+                ->from($this->db->quoteName('#__jsm_subscriptions', 's'))
+                ->join('INNER', $this->db->quoteName('#__jsm_members', 'm'), $this->db->quoteName('m.id') . ' = ' . $this->db->quoteName('s.member_id'))
+                ->where($this->db->quoteName('m.user_id') . ' = :uid')
+                ->where($this->db->quoteName('s.plan_id') . ' = :plan')
+                ->whereIn($this->db->quoteName('s.status'), $statuses, ParameterType::STRING)
+                ->bind(':uid', $userId, ParameterType::INTEGER)
+                ->bind(':plan', $planId, ParameterType::INTEGER)
+        )->loadResult() > 0;
+    }
+
+    /** True when the user has no member row yet, or an active one (a suspended or deleted member is not sent to checkout). */
+    public function isActiveOrNew(int $userId): bool
+    {
+        $memberId = $this->memberIdForUser($userId);
+
+        return $memberId === null || $this->get($memberId)->status === MemberStatus::Active->value;
     }
 
     public function memberIdForUser(int $userId): ?int
