@@ -1,4 +1,4 @@
-# Database Schema (v1.10.0)
+# Database Schema (v1.11.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -31,6 +31,16 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 | 23 | `#__jsm_plan_usergroups` | Joomla user groups granted by a plan (1.8.0). A member is kept in the union of the groups of their entitled plans; only groups mapped to some plan are ever removed | UNIQUE (plan, group); FK plan CASCADE; no FK to `#__usergroups` (core table, stale ids ignored) |
 | 24 | `#__jsm_receipts` | Numbered payment receipts (1.10.0): `receipt_number` (printed, e.g. `001085`), numeric `seq`, `payment_id` (NULL for some imported J3 receipts), order, user, `issued_on` (date in the site time zone), `source` (`jsm`, `j3` = from com_membership), a frozen snapshot of what was printed (payer name, affiliation, e-mail, country, description, amount, currency), `emailed_at` | UNIQUE receipt_number, seq, payment_id; FK order, payment RESTRICT; indexes user, order, issued_on |
 | 25 | `#__jsm_sequences` | Named counters (1.10.0). The `receipt` row holds the last receipt number handed out and is locked `FOR UPDATE` inside the payment transaction | PK name |
+
+### 1.11.0 additions
+
+* No schema change. The payment method `offline` ("Recorded by staff (offline)", unpublished, ordering 99) is seeded
+  by `1.11.0.sql` and the install SQL. It has no plugin: it labels the `#__jsm_payments` rows that
+  `PaymentService::recordOffline()` writes for money staff received outside the system (`provider` = `offline`,
+  `provider_reference` = the optional staff reference, UNIQUE per provider, `status` = `succeeded`,
+  `verified_by` = the staff member, `verification_note` = their note, `instructions` = `{"type":"offline","display":[]}`).
+  `PaymentService::methods()` skips it, so it is never listed, offered at checkout or published.
+  Audit actions: `subscription.admin_grant` (entity subscription), `payment.recorded_offline`.
 
 ### 1.10.0 additions
 
@@ -80,7 +90,7 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 * `#__jsm_transactions.idempotency_key` (varchar 64, UNIQUE `idx_idempotency`): key sent to the provider
   for a refund. `note` (varchar 500): reason, officer note or provider failure reason. `modified`
   (datetime).
-* Seeded `#__jsm_payment_methods` rows `bank`, `promptpay` and `gateway` (unpublished).
+* Seeded `#__jsm_payment_methods` rows `bank`, `promptpay` and `gateway` (unpublished); `twoctwop` since 1.7.0 and `offline` (not a plugin) since 1.11.0.
 * Transaction `status` values: `succeeded`, `pending`, `failed`, `unapplied` (money received for a closed
   payment, to be refunded). Webhook event `status`: `received`, `processed`, `ignored`, `rejected`,
   `failed`.
@@ -110,6 +120,7 @@ ranges on `paid_at`. Amounts are summed as integers in minor units, never as flo
 | 1.8.0 | `1.8.0.sql` | `#__jsm_plan_usergroups` (plan to Joomla user group mapping), FK `fk_jsm_plan_usergroups_plan` CASCADE |
 | 1.9.0 | `1.9.0.sql` | `#__jsm_plans` and `#__jsm_order_items` gain `fixed_end_month` / `fixed_end_day` (fixed expiry date) |
 | 1.10.0 | `1.10.0.sql` | `#__jsm_sequences` (seeded with the `receipt` counter at 0), `#__jsm_receipts` with FKs to orders and payments (RESTRICT) |
+| 1.11.0 | `1.11.0.sql` | Seeds the unpublished `offline` row in `#__jsm_payment_methods` (payments recorded by staff). No schema change |
 
 Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
 idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables; new

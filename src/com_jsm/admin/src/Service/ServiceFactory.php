@@ -224,6 +224,8 @@ final class ServiceFactory
             $this->orders(),
             $this->subscriptions(),
             $this->fulfilment(),
+            $this->payments(),
+            $this->auditLog(),
             $this->settings()->graceDays,
             $this->siteZone()
         );

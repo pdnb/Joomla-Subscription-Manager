@@ -12,6 +12,18 @@ The integration tests create and drop the MySQL database named in `JSM_TEST_DB_N
 For safety, that name **must end in `_test`**. The tests load the real `install.mysql.utf8.sql` and use a
 minimal `jt_users`, `jt_categories` (nested set), `jt_content`, `jt_menu`, `jt_modules` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
 
+## 1.11.0 coverage (grant a membership by hand)
+
+| Area | Tests |
+|---|---|
+| Complimentary: member row created, fixed-date end, zero-total paid order with the reason, no payment, receipt or order mail, audited; reason required; free plan; renewal replaces an open renewal order | `AdminGrantTest` |
+| Offline: succeeded `offline` payment with reference, note and staff member, charge transaction, receipt issued and mailed, groups synced, no "please pay" mail; any other amount refused with no rows left; free plan refused | `AdminGrantTest` |
+| Renewal of an active fixed-date plan (+1 year), open renewal order paid instead of duplicated, renewal from expired by the fixed-date rule, another plan or a cancelled subscription starts a new one, open new order replaced | `AdminGrantTest` |
+| Refusals (suspended member or subscription, archived or trashed plan, scheduled plan change, unknown user, plan or mode, payment in flight on a new or renewal order, duplicate reference); rollback after a mid-way failure (receipt insert blocked by a trigger) and after a refused fulfilment | `AdminGrantTest` |
+| Offline method hidden from `methods()` and `availableMethods()`, refused by `setMethodState()`, `saveMethod()` and `start()`; offline payment refunded in two parts by recording the refund | `AdminGrantTest` |
+| Grant ACL task map | `AclTest::testGrantTasksFollowTheMode` |
+| Grant form needs a token and a permission, both modes over HTTP, renewal by a whole year, duplicate reference, payment page and hidden method | `tests/Live/acl-test.php` (Grant step) |
+
 ## 1.7.0 coverage (2C2P)
 
 | Area | Tests |

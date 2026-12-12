@@ -64,6 +64,10 @@ $st   = static fn (string $prefix, ?string $v): string => JsmHtml::statusBadge((
                 </form>
             <?php endif; ?>
 
+            <?php if ($m->status === 'active' && ($this->getCurrentUser()->authorise('jsm.subscription.manage', 'com_jsm') || $this->getCurrentUser()->authorise('jsm.payment.approve', 'com_jsm'))) : ?>
+                <p><a class="btn btn-outline-primary" href="<?php echo Route::_('index.php?option=com_jsm&view=grant&user_id=' . (int) $m->user_id); ?>"><span class="icon-plus" aria-hidden="true"></span> <?php echo Text::_('COM_JSM_TOOLBAR_GRANT'); ?></a></p>
+            <?php endif; ?>
+
             <div class="card mb-3">
                 <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_('COM_JSM_FIELDSET_BILLING_PROFILE'); ?></h2></div>
                 <dl class="card-body row mb-0">

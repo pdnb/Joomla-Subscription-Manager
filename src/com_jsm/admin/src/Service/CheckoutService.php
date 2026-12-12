@@ -36,6 +36,10 @@ final class CheckoutService
     public const UPGRADE   = 'upgrade';
     public const DOWNGRADE = 'downgrade';
 
+    /** Ways staff can grant a membership by hand (see adminGrant()). */
+    public const GRANT_OFFLINE       = 'offline';
+    public const GRANT_COMPLIMENTARY = 'complimentary';
+
     public function __construct(
         private readonly DatabaseInterface $db,
         private readonly Clock $clock,
@@ -46,6 +50,8 @@ final class CheckoutService
         private readonly OrderService $orders,
         private readonly SubscriptionService $subscriptions,
         private readonly OrderFulfilmentService $fulfilment,
+        private readonly PaymentService $payments,
+        private readonly AuditLogService $audit,
         private readonly int $defaultGraceDays = 3,
         private readonly \DateTimeZone $siteZone = new \DateTimeZone('UTC')
     ) {
@@ -184,6 +190,158 @@ final class CheckoutService
     }
 
     /**
+     * Staff grant a membership by hand to an existing Joomla user, through the normal order -> fulfilment path, so
+     * the end date follows the plan's rules (fixed expiry date, whole years on an early renewal, ...) and groups,
+     * history, audit, notifications and the receipt behave as for a member's own purchase.
+     *
+     * - GRANT_OFFLINE: the member paid outside the system. A succeeded payment with provider "offline" is recorded
+     *   for the full plan price; $amountReceived (what staff counted) must equal it. A receipt is issued and mailed.
+     * - GRANT_COMPLIMENTARY: no payment. The order is discounted to zero with $note as the required reason.
+     *
+     * One transaction: any refusal or failure leaves no member, subscription, order or payment behind.
+     *
+     * @return array{order_id: int, payment_id: ?int, subscription_id: int}
+     * @throws NotFoundException|ValidationException|StateConflictException
+     */
+    public function adminGrant(int $userId, int $planId, string $mode, int $adminId, string $amountReceived, string $reference, string $note): array
+    {
+        if (!\in_array($mode, [self::GRANT_OFFLINE, self::GRANT_COMPLIMENTARY], true)) {
+            throw new ValidationException(['mode' => 'COM_JSM_ERROR_GRANT_MODE']);
+        }
+
+        $note      = mb_substr(trim($note), 0, 500);
+        $reference = mb_substr(trim($reference), 0, 191);
+
+        if ($mode === self::GRANT_COMPLIMENTARY && $note === '') {
+            throw new ValidationException(['note' => 'COM_JSM_ERROR_GRANT_REASON_REQUIRED']);
+        }
+
+        return $this->tx->run(function () use ($userId, $planId, $mode, $adminId, $amountReceived, $reference, $note): array {
+            try {
+                $memberId = $this->lockActiveMember($userId);
+            } catch (StateConflictException) {
+                throw new StateConflictException('COM_JSM_ERROR_GRANT_MEMBER_SUSPENDED');
+            }
+
+            $plan  = $this->plan($planId);
+            $terms = PlanTerms::fromPlan($plan);
+
+            // Existing subscribers may be renewed on an unpublished plan; archived or trashed plans are retired.
+            if (!\in_array((int) $plan->state, [0, 1], true)) {
+                throw new StateConflictException('COM_JSM_ERROR_PLAN_RETIRED');
+            }
+
+            $complimentary = $mode === self::GRANT_COMPLIMENTARY;
+            $currency      = $terms->price->currency;
+
+            if (!$complimentary && ($terms->price->isZero() || $terms->price->isNegative())) {
+                throw new ValidationException(['mode' => 'COM_JSM_ERROR_GRANT_FREE_PLAN']);
+            }
+
+            // Free grants discount the whole price; paid ones keep the full price (a staff grant is never partial).
+            $discount = $complimentary ? $terms->price : Money::zero($currency);
+            $notes    = $complimentary ? 'Complimentary (staff): ' . $note : null;
+            $renewable = null;
+
+            foreach ($this->plansSubscriptions($userId, $planId) as $held) {
+                if ($held->status === SubscriptionStatus::Suspended->value) {
+                    throw new StateConflictException('COM_JSM_ERROR_GRANT_SUBSCRIPTION_SUSPENDED');
+                }
+
+                if ($renewable === null && \in_array($held->status, [SubscriptionStatus::Active->value, SubscriptionStatus::Grace->value, SubscriptionStatus::Expired->value], true)) {
+                    $renewable = (int) $held->id;
+                }
+            }
+
+            if ($renewable !== null) {
+                $sub = $this->subscriptions->lockOrFail($renewable);
+
+                if ($sub->pending_plan_id) {
+                    throw new StateConflictException('COM_JSM_ERROR_GRANT_PLAN_CHANGE_SCHEDULED');
+                }
+
+                foreach ($this->orders->openForSubscription($renewable) as $open) {
+                    if ($this->orders->hasPaymentInFlight((int) $open->id)) {
+                        throw new StateConflictException('COM_JSM_ERROR_ORDER_AWAITING_PAYMENT');
+                    }
+                }
+
+                $orderId = $this->renewalOrderLocked($sub, AuditLogService::ACTOR_ADMIN, $adminId, null, $discount, $notes);
+            } else {
+                foreach ($this->openNewOrders($userId, $planId) as $open) {
+                    if ($this->orders->hasPaymentInFlight((int) $open->id)) {
+                        throw new StateConflictException('COM_JSM_ERROR_ORDER_AWAITING_PAYMENT');
+                    }
+
+                    $this->orders->close((int) $open->id, OrderStatus::Cancelled, AuditLogService::ACTOR_ADMIN, $adminId, 'replaced by staff grant');
+                }
+
+                $subId   = $this->subscriptions->createPending($userId, $memberId, $planId, false, AuditLogService::ACTOR_ADMIN, $adminId);
+                $orderId = $this->orders->create(
+                    [
+                        'user_id'         => $userId,
+                        'member_id'       => $memberId,
+                        'subscription_id' => $subId,
+                        'ip_address'      => null,
+                        'notes'           => $notes,
+                        'announce'        => false,
+                    ],
+                    OrderType::New,
+                    $terms,
+                    0,
+                    $discount,
+                    null
+                );
+            }
+
+            $order     = $this->orders->get($orderId);
+            $paymentId = null;
+
+            if ($complimentary) {
+                $this->fulfilment->fulfilZeroTotal($orderId, AuditLogService::ACTOR_ADMIN, $adminId);
+            } else {
+                try {
+                    $received = Money::of(trim($amountReceived), (string) $order->currency);
+                } catch (\InvalidArgumentException) {
+                    throw new ValidationException(['amount_received' => 'COM_JSM_ERROR_PAYMENT_AMOUNT_INVALID']);
+                }
+
+                if (!$received->equals(Money::of((string) $order->total, (string) $order->currency))) {
+                    throw new ValidationException(['amount_received' => 'COM_JSM_ERROR_PAYMENT_AMOUNT_MISMATCH']);
+                }
+
+                $paymentId = $this->payments->recordOffline($orderId, $adminId, $reference, $note);
+            }
+
+            $subscriptionId = (int) $this->orders->get($orderId)->subscription_id;
+
+            $this->audit->record('subscription.admin_grant', 'subscription', $subscriptionId, AuditLogService::ACTOR_ADMIN, $adminId, null, [
+                'mode'       => $mode,
+                'user_id'    => $userId,
+                'plan_id'    => $planId,
+                'order_id'   => $orderId,
+                'payment_id' => $paymentId,
+                'reference'  => $reference === '' ? null : $reference,
+                'note'       => $note === '' ? null : $note,
+            ]);
+
+            return ['order_id' => $orderId, 'payment_id' => $paymentId, 'subscription_id' => $subscriptionId];
+        });
+    }
+
+    /** @return list<object> the user's subscriptions of one plan, newest first */
+    private function plansSubscriptions(int $userId, int $planId): array
+    {
+        return $this->db->setQuery(
+            $this->db->createQuery()->select($this->db->quoteName(['id', 'status']))->from($this->db->quoteName('#__jsm_subscriptions'))
+                ->where([$this->db->quoteName('user_id') . ' = :uid', $this->db->quoteName('plan_id') . ' = :pid'])
+                ->bind(':uid', $userId, ParameterType::INTEGER)
+                ->bind(':pid', $planId, ParameterType::INTEGER)
+                ->order($this->db->quoteName('id') . ' DESC')
+        )->loadObjectList();
+    }
+
+    /**
      * What moving to another plan would cost now.
      *
      * Rule: the unused part of the current paid period is credited (Proration). If the new plan's price exceeds
@@ -317,7 +475,12 @@ final class CheckoutService
         );
     }
 
-    private function renewalOrderLocked(object $sub, string $actorType, ?int $actorId, ?string $ip): int
+    /**
+     * @param Money|null $discount set only by a staff grant: the discount to give (the full price for a complimentary
+     *                              grant). A staff grant never settles itself here and never reuses an open order
+     *                              when the grant is free, because that order would still ask for money.
+     */
+    private function renewalOrderLocked(object $sub, string $actorType, ?int $actorId, ?string $ip, ?Money $discount = null, ?string $notes = null): int
     {
         $status = SubscriptionStatus::from((string) $sub->status);
 
@@ -341,7 +504,7 @@ final class CheckoutService
         }
 
         foreach ($this->orders->openForSubscription((int) $sub->id, [OrderType::Renewal, OrderType::Downgrade]) as $open) {
-            if ($open->order_type === $type->value && (int) $this->orders->item((int) $open->id)->plan_id === $targetId) {
+            if ($open->order_type === $type->value && (int) $this->orders->item((int) $open->id)->plan_id === $targetId && ($discount === null || $discount->isZero())) {
                 return (int) $open->id;
             }
 
@@ -359,15 +522,18 @@ final class CheckoutService
                 // Payable until access would end (grace included), not only order_expiry_hours: an order issued
                 // days before the period ends must not expire and be re-issued before the member can pay it.
                 'expires_at'      => $this->renewalDeadline($sub, $plan),
+                'notes'           => $notes,
             ],
             $type,
             $terms,
             0,
-            Money::zero($terms->price->currency),
+            $discount ?? Money::zero($terms->price->currency),
             null
         );
 
-        $this->fulfilIfFree($orderId);
+        if ($discount === null) {
+            $this->fulfilIfFree($orderId);
+        }
 
         return $orderId;
     }

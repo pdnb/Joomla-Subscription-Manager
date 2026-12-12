@@ -45,6 +45,9 @@ final class PaymentService
     public const SLIP_GRACE_HOURS = 24;
     /** Instruction type of an off-session renewal charge made by RenewalService. */
     public const INSTRUCTION_AUTOMATIC = 'automatic';
+    /** Provider and method plugin of payments that staff record for money received outside the system. */
+    public const OFFLINE_PLUGIN = 'offline';
+    public const INSTRUCTION_OFFLINE = 'offline';
 
     /** Outcomes of approve() / applyVerification(). */
     public const FULFILLED = 'fulfilled';
@@ -101,8 +104,12 @@ final class PaymentService
     /** @return list<object> every configured method, with installed / configuration_errors / usable flags */
     public function methods(): array
     {
+        // The offline method only labels payments staff recorded by hand; it is never configured or offered.
+        $offline = self::OFFLINE_PLUGIN;
         $rows = $this->db->setQuery(
             $this->db->createQuery()->select('*')->from($this->db->quoteName('#__jsm_payment_methods'))
+                ->where($this->db->quoteName('plugin') . ' <> :offline')
+                ->bind(':offline', $offline)
                 ->order($this->db->quoteName('ordering') . ', ' . $this->db->quoteName('id'))
         )->loadObjectList();
 
@@ -132,6 +139,10 @@ final class PaymentService
     {
         $method = $this->method($methodId);
 
+        if ($method->plugin === self::OFFLINE_PLUGIN) {
+            throw new ValidationException(['method' => 'COM_JSM_ERROR_PAYMENT_METHOD_RESERVED']);
+        }
+
         if ($published) {
             $gateway = $this->registry()->get((string) $method->plugin);
             $errors  = $gateway?->configurationErrors() ?? ['COM_JSM_PAYMENT_METHOD_PLUGIN_DISABLED'];
@@ -151,6 +162,10 @@ final class PaymentService
     {
         $method = $this->method($methodId);
         $title  = trim($title);
+
+        if ($method->plugin === self::OFFLINE_PLUGIN) {
+            throw new ValidationException(['method' => 'COM_JSM_ERROR_PAYMENT_METHOD_RESERVED']);
+        }
 
         if ($title === '' || mb_strlen($title) > 255) {
             throw new ValidationException(['title' => 'COM_JSM_ERROR_PAYMENT_METHOD_TITLE']);
@@ -487,6 +502,85 @@ final class PaymentService
             ]);
             $this->notifications?->paymentEvent(NotificationEvent::PaymentRejected, $paymentId, 'payment_rejected:' . $paymentId, ['reason' => mb_substr($note, 0, 255)]);
         });
+    }
+
+    /**
+     * Records money that staff received outside the system (cash, a transfer to another account ...) for a pending
+     * order and fulfils the order through the normal path, so the member gets the receipt and e-mail as for any
+     * payment. The amount is always the order total: the caller has already checked what staff typed against it.
+     * Runs inside the caller's transaction; a refused fulfilment is an error here, so nothing is left behind.
+     *
+     * @return int the new payment's id
+     * @throws NotFoundException|StateConflictException|ValidationException
+     */
+    public function recordOffline(int $orderId, int $adminId, string $reference, string $note): int
+    {
+        if (!$this->tx->active()) {
+            throw new \LogicException('Offline payments are recorded inside a transaction');
+        }
+
+        $order = $this->lockOrderChain($orderId);
+        $this->assertPayable($order);
+
+        if ($this->awaiting($orderId) !== []) {
+            throw new StateConflictException('COM_JSM_ERROR_ORDER_AWAITING_PAYMENT');
+        }
+
+        $offline  = self::OFFLINE_PLUGIN;
+        $methodId = (int) $this->db->setQuery(
+            $this->db->createQuery()->select($this->db->quoteName('id'))->from($this->db->quoteName('#__jsm_payment_methods'))
+                ->where($this->db->quoteName('plugin') . ' = :p')->bind(':p', $offline)
+        )->loadResult();
+
+        if ($methodId === 0) {
+            throw new StateConflictException('COM_JSM_ERROR_PAYMENT_METHOD_UNAVAILABLE');
+        }
+
+        $reference = mb_substr(trim($reference), 0, 191);
+        $note      = trim($note);
+
+        // provider + provider_reference is a unique key: check first so staff get a clear message.
+        if ($reference !== '' && $this->findByProviderReference(self::OFFLINE_PLUGIN, $reference) !== null) {
+            throw new ValidationException(['reference' => 'COM_JSM_ERROR_OFFLINE_REFERENCE_USED']);
+        }
+
+        $now = $this->now();
+        $row = (object) [
+            'payment_number'     => $this->newNumber(),
+            'order_id'           => $orderId,
+            'user_id'            => (int) $order->user_id,
+            'payment_method_id'  => $methodId,
+            'provider'           => self::OFFLINE_PLUGIN,
+            'provider_reference' => $reference === '' ? null : $reference,
+            'idempotency_key'    => bin2hex(random_bytes(16)),
+            'amount'             => (string) $order->total,
+            'currency'           => (string) $order->currency,
+            'status'             => PaymentStatus::Succeeded->value,
+            'verified_by'        => $adminId,
+            'verified_at'        => $now,
+            'verification_note'  => $note === '' ? null : $note,
+            'instructions'       => json_encode(['type' => self::INSTRUCTION_OFFLINE, 'display' => []], JSON_THROW_ON_ERROR),
+            'paid_at'            => $now,
+            'created'            => $now,
+            'modified'           => $now,
+        ];
+        $this->db->insertObject('#__jsm_payments', $row, 'id');
+        $paymentId = (int) $row->id;
+
+        $this->recordCharge($row, (string) $row->payment_number, 'succeeded', ['recorded_by' => $adminId], $adminId, $note === '' ? null : $note);
+        $this->audit->record('payment.recorded_offline', 'payment', $paymentId, AuditLogService::ACTOR_ADMIN, $adminId, null, [
+            'order_id'  => $orderId,
+            'amount'    => (string) $order->total,
+            'currency'  => (string) $order->currency,
+            'reference' => $reference === '' ? null : $reference,
+            'note'      => $note === '' ? null : $note,
+        ]);
+
+        if ($this->fulfil($paymentId, AuditLogService::ACTOR_ADMIN, $adminId) === self::UNAPPLIED) {
+            throw new StateConflictException('COM_JSM_ERROR_ORDER_NOT_OPEN');
+        }
+
+        return $paymentId;
     }
 
     // ------------------------------------------------------------------ provider confirmation

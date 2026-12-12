@@ -15,6 +15,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Jsm\Component\Jsm\Administrator\Helper\ToolbarFor;
 use Joomla\CMS\Pagination\Pagination;
+use Joomla\CMS\Router\Route;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 use Joomla\Registry\Registry;
 
@@ -65,6 +66,10 @@ class HtmlView extends BaseHtmlView
 
         if ($user->authorise('jsm.member.manage', 'com_jsm')) {
             $toolbar->addNew('member.add');
+        }
+
+        if ($user->authorise('jsm.subscription.manage', 'com_jsm') || $user->authorise('jsm.payment.approve', 'com_jsm')) {
+            $toolbar->linkButton('grant', 'COM_JSM_TOOLBAR_GRANT')->url(Route::_('index.php?option=com_jsm&view=grant'))->icon('icon-plus');
         }
 
         if ($user->authorise('jsm.export', 'com_jsm')) {
