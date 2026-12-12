@@ -17,6 +17,7 @@
 			<option value="renewal">COM_JSM_ORDER_TYPE_RENEWAL</option>
 			<option value="upgrade">COM_JSM_ORDER_TYPE_UPGRADE</option>
 			<option value="downgrade">COM_JSM_ORDER_TYPE_DOWNGRADE</option>
+			<option value="donation">COM_JSM_ORDER_TYPE_DONATION</option>
 		</field>
 	</fields>
 	<fields name="list">

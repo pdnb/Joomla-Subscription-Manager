@@ -5,7 +5,7 @@ site. It is a tool for the site operator and is **not** part of the JSM package 
 
 ## Before you run it
 
-- JSM is installed on the J6 site, the J3 users and user groups were already copied with the same ids.
+- JSM 1.13.0 or later is installed on the J6 site, the J3 users and user groups were already copied with the same ids.
 - The source J3 database is reachable from this machine. It is only read (the connection is set to
   `READ ONLY` transactions), but use a database user with SELECT only if you can.
 - Back up the target database first.

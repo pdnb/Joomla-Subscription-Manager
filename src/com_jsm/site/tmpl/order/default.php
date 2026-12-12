@@ -35,9 +35,10 @@ $date = static fn (?string $v): string => $v ? HTMLHelper::_('date', $v, Text::_
     <table class="table">
         <caption class="visually-hidden"><?php echo Text::_('COM_JSM_ORDER_SUMMARY'); ?></caption>
         <tbody>
-            <tr><th scope="row"><?php echo $this->escape((string) $i->plan_title); ?></th><td class="text-end"><?php echo $m((string) $i->unit_price); ?></td></tr>
+            <tr><th scope="row"><?php echo $i === null ? Text::_('COM_JSM_ORDER_TYPE_DONATION') : $this->escape((string) $i->plan_title); ?></th>
+                <td class="text-end"><?php echo $m((string) ($i->unit_price ?? $o->subtotal)); ?></td></tr>
             <?php if ((float) $o->discount_total > 0) : ?>
-                <tr><th scope="row"><?php echo Text::_('COM_JSM_HEADING_DISCOUNT'); ?><?php echo $o->coupon_code ? ' (' . $this->escape((string) $o->coupon_code) . ')' : ''; ?><?php echo (int) $i->trial_days > 0 ? ' · ' . Text::plural('COM_JSM_TRIAL_DAYS_N', (int) $i->trial_days) : ''; ?></th>
+                <tr><th scope="row"><?php echo Text::_('COM_JSM_HEADING_DISCOUNT'); ?><?php echo $o->coupon_code ? ' (' . $this->escape((string) $o->coupon_code) . ')' : ''; ?><?php echo (int) ($i->trial_days ?? 0) > 0 ? ' · ' . Text::plural('COM_JSM_TRIAL_DAYS_N', (int) $i->trial_days) : ''; ?></th>
                     <td class="text-end">−<?php echo $m((string) $o->discount_total); ?></td></tr>
             <?php endif; ?>
             <tr class="fw-bold"><th scope="row"><?php echo Text::_('COM_JSM_HEADING_TOTAL'); ?></th><td class="text-end"><?php echo $m((string) $o->total); ?></td></tr>
@@ -46,7 +47,9 @@ $date = static fn (?string $v): string => $v ? HTMLHelper::_('date', $v, Text::_
 
     <?php if ($this->openPayment !== null) : ?>
         <div class="alert alert-warning" role="status">
-            <?php echo Text::_($this->openPayment->status === 'pending_verification' ? 'COM_JSM_PAYMENT_UNDER_REVIEW' : 'COM_JSM_PAYMENT_OPEN'); ?>
+            <?php echo Text::_($this->openPayment->status === 'pending_verification'
+                ? ($i === null ? 'COM_JSM_DONATION_UNDER_REVIEW' : 'COM_JSM_PAYMENT_UNDER_REVIEW')
+                : 'COM_JSM_PAYMENT_OPEN'); ?>
             <a class="alert-link" href="<?php echo Route::_('index.php?option=com_jsm&view=payment&id=' . (int) $this->openPayment->id); ?>"><?php echo Text::_('COM_JSM_PAYMENT_CONTINUE'); ?></a>
         </div>
     <?php endif; ?>
@@ -96,5 +99,9 @@ $date = static fn (?string $v): string => $v ? HTMLHelper::_('date', $v, Text::_
             <?php echo HTMLHelper::_('form.token'); ?>
         </form>
     <?php endif; ?>
-    <a class="btn btn-link" href="<?php echo Route::_('index.php?option=com_jsm&view=orders'); ?>"><?php echo Text::_('COM_JSM_MY_ORDERS'); ?></a>
+    <?php if ($i === null) : ?>
+        <a class="btn btn-link" href="<?php echo Route::_('index.php?option=com_jsm&view=payments'); ?>"><?php echo Text::_('COM_JSM_MY_PAYMENTS'); ?></a>
+    <?php else : ?>
+        <a class="btn btn-link" href="<?php echo Route::_('index.php?option=com_jsm&view=orders'); ?>"><?php echo Text::_('COM_JSM_MY_ORDERS'); ?></a>
+    <?php endif; ?>
 </div>

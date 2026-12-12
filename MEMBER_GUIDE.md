@@ -54,6 +54,14 @@ confirmed: after staff approve your slip, or as soon as the provider confirms an
 not accepted you'll see the reason and can pay again. You can switch to another method before you upload a
 slip. **My Payments** lists all your payments, including refunds.
 
+## Donations
+
+Open the *Donate* page (you need to be logged in). Choose one of the amounts or type your own, in US dollars, then
+give your name, country and address **in English**: they are printed on your receipt. Donors in Thailand also enter
+their 13-digit tax identification number. Press *Donate* and pay on the 2C2P page.
+
+Your donation receipt is e-mailed to you as a PDF and can be downloaded from *My Payments*.
+
 ## Your account
 
 You sign in with your normal site account. JSM has no separate login. Your name, email address and password

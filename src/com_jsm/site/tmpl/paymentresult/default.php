@@ -17,7 +17,7 @@ $p = $this->payment;
 [$class, $key] = match (true) {
     $this->cancelledByPayer                                         => ['alert-secondary', 'COM_JSM_PAYMENT_RESULT_CANCELLED'],
     in_array($p->status, ['succeeded', 'partially_refunded'], true) => ['alert-success', 'COM_JSM_PAYMENT_RESULT_SUCCEEDED'],
-    $p->status === 'pending_verification'                           => ['alert-info', 'COM_JSM_PAYMENT_UNDER_REVIEW'],
+    $p->status === 'pending_verification'                           => ['alert-info', $this->donation ? 'COM_JSM_DONATION_UNDER_REVIEW' : 'COM_JSM_PAYMENT_UNDER_REVIEW'],
     $p->status === 'pending'                                        => ['alert-info', 'COM_JSM_PAYMENT_RESULT_PROCESSING'],
     default                                                         => ['alert-danger', 'COM_JSM_PAYMENT_RESULT_FAILED'],
 };

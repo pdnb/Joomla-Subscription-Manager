@@ -196,7 +196,7 @@ final class ReportServiceTest extends BillingTestCase
     /** Exports are a fixed list, and the controller checks the token, both permissions and audits before any data is sent. */
     public function testExportTypesAreAFixedList(): void
     {
-        self::assertSame(['revenue', 'plans', 'methods', 'payments', 'refunds', 'orders', 'subscriptions'], array_keys(ReportService::EXPORTS));
+        self::assertSame(['revenue', 'plans', 'methods', 'payments', 'refunds', 'orders', 'subscriptions', 'donations', 'donations-by-period'], array_keys(ReportService::EXPORTS));
         $controller = (string) file_get_contents(__DIR__ . '/../../src/com_jsm/admin/src/Controller/ReportsController.php');
         self::assertStringContainsString('$this->checkToken();', $controller);
         self::assertStringContainsString("authorise('jsm.reports.view'", $controller);

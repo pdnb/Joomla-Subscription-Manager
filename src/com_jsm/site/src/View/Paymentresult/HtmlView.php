@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Jsm\Component\Jsm\Site\View\Paymentresult;
 
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
+use Jsm\Component\Jsm\Administrator\Domain\OrderType;
 use Jsm\Component\Jsm\Administrator\Helper\Services;
 use Jsm\Component\Jsm\Administrator\Payment\GatewayException;
 use Jsm\Component\Jsm\Administrator\Service\AuditLogService;
@@ -31,6 +32,8 @@ class HtmlView extends MemberPage
     protected object $payment;
 
     protected bool $cancelledByPayer = false;
+
+    protected bool $donation = false;
 
     public function display($tpl = null): void
     {
@@ -59,6 +62,7 @@ class HtmlView extends MemberPage
             $payment = $payments->get((int) $payment->id);
         }
 
+        $this->donation         = Services::get()->orders()->get((int) $payment->order_id)->order_type === OrderType::Donation->value;
         $this->payment          = $payment;
         $this->cancelledByPayer = $input->getInt('cancelled') === 1 && $payment->status === 'pending';
 

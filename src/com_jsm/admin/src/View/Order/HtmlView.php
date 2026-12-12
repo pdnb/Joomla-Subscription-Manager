@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace Jsm\Component\Jsm\Administrator\View\Order;
 
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
+use Jsm\Component\Jsm\Administrator\Domain\OrderType;
 use Jsm\Component\Jsm\Administrator\Helper\Services;
 use Jsm\Component\Jsm\Administrator\Helper\ToolbarFor;
 use Joomla\CMS\Factory;
@@ -29,7 +30,11 @@ class HtmlView extends BaseHtmlView
 {
     protected object $order;
 
-    protected object $item;
+    /** The plan line; null for a donation. */
+    protected ?object $item = null;
+
+    /** The donor's details of a donation order. */
+    protected ?object $donation = null;
 
     /** @var list<object> */
     protected array $payments = [];
@@ -49,7 +54,12 @@ class HtmlView extends BaseHtmlView
 
         try {
             $this->order = $orders->get($id);
-            $this->item  = $orders->item($id);
+
+            if ($this->order->order_type === OrderType::Donation->value) {
+                $this->donation = $services->donations()->forOrder($id);
+            } else {
+                $this->item = $orders->item($id);
+            }
         } catch (NotFoundException) {
             throw new GenericDataException(Text::_('COM_JSM_ERROR_ORDER_NOT_FOUND'), 404);
         }

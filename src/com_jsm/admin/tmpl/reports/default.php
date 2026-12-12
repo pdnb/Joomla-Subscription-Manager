@@ -94,6 +94,20 @@ $moneyTable = function (array $rows, array $lead) use ($money): string {
         <?php echo $moneyTable($r['periods'], ['period' => 'COM_JSM_REPORTS_PERIOD', 'currency' => 'COM_JSM_FIELD_CURRENCY']); ?>
     </div></section>
 
+    <section class="card mb-3"><div class="card-body">
+        <h2 class="h4 d-flex justify-content-between"><?php echo Text::_('COM_JSM_REPORTS_DONATIONS'); ?> <?php echo $export('donations'); ?></h2>
+        <dl class="row mb-2">
+            <?php foreach (['count', 'donors'] as $key) : ?>
+                <dt class="col-sm-3"><?php echo Text::_('COM_JSM_REPORTS_DONATIONS_' . strtoupper($key)); ?></dt><dd class="col-sm-3"><?php echo (int) $r['donations'][$key]; ?></dd>
+            <?php endforeach; ?>
+            <?php foreach (['gross', 'refunded', 'net', 'average'] as $key) : ?>
+                <dt class="col-sm-3"><?php echo Text::_('COM_JSM_REPORTS_DONATIONS_' . strtoupper($key)); ?></dt><dd class="col-sm-3"><?php echo $money($r['donations'][$key], $r['donations']['currency']); ?></dd>
+            <?php endforeach; ?>
+        </dl>
+        <h3 class="h5 d-flex justify-content-between"><?php echo Text::_('COM_JSM_REPORTS_DONATIONS_BY_PERIOD'); ?> <?php echo $export('donations-by-period'); ?></h3>
+        <?php echo $moneyTable($r['donationPeriods'], ['period' => 'COM_JSM_REPORTS_PERIOD', 'currency' => 'COM_JSM_FIELD_CURRENCY']); ?>
+    </div></section>
+
     <div class="row">
         <section class="col-lg-6"><div class="card mb-3"><div class="card-body">
             <h2 class="h4 d-flex justify-content-between"><?php echo Text::_('COM_JSM_REPORTS_BY_PLAN'); ?> <?php echo $export('plans'); ?></h2>

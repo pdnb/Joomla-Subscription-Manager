@@ -181,7 +181,7 @@ CREATE TABLE IF NOT EXISTS `#__jsm_orders` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `order_number` varchar(32) NOT NULL,
   `user_id` int NOT NULL,
-  `member_id` int unsigned NOT NULL,
+  `member_id` int unsigned DEFAULT NULL COMMENT 'NULL for donations',
   `subscription_id` int unsigned DEFAULT NULL,
   `order_type` varchar(16) NOT NULL DEFAULT 'new',
   `status` varchar(32) NOT NULL DEFAULT 'pending',
@@ -539,6 +539,7 @@ CREATE TABLE IF NOT EXISTS `#__jsm_receipts` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `receipt_number` varchar(20) NOT NULL COMMENT 'Printed number, e.g. 001085',
   `seq` int unsigned NOT NULL COMMENT 'Numeric value of the receipt number',
+  `series` varchar(16) NOT NULL DEFAULT 'membership' COMMENT 'membership|donation, each numbered on its own',
   `payment_id` int unsigned DEFAULT NULL,
   `order_id` int unsigned NOT NULL,
   `user_id` int NOT NULL,
@@ -548,6 +549,8 @@ CREATE TABLE IF NOT EXISTS `#__jsm_receipts` (
   `payer_affiliation` varchar(500) NOT NULL DEFAULT '',
   `payer_email` varchar(255) NOT NULL DEFAULT '',
   `payer_country` varchar(255) NOT NULL DEFAULT '',
+  `payer_tax_id` varchar(13) NOT NULL DEFAULT '' COMMENT 'Donation receipts only',
+  `payer_address` varchar(500) NOT NULL DEFAULT '' COMMENT 'Donation receipts only',
   `description` varchar(500) NOT NULL DEFAULT '',
   `amount` decimal(15,2) NOT NULL,
   `currency` char(3) NOT NULL,
@@ -555,7 +558,7 @@ CREATE TABLE IF NOT EXISTS `#__jsm_receipts` (
   `created` datetime NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_receipt_number` (`receipt_number`),
-  UNIQUE KEY `idx_seq` (`seq`),
+  UNIQUE KEY `idx_series_seq` (`series`, `seq`),
   UNIQUE KEY `idx_payment` (`payment_id`),
   KEY `idx_user` (`user_id`),
   KEY `idx_order` (`order_id`),
@@ -574,3 +577,26 @@ INSERT IGNORE INTO `#__jsm_payment_methods` (`plugin`, `title`, `description`, `
 
 -- Receipt numbering counter (locked FOR UPDATE while a receipt is issued).
 INSERT IGNORE INTO `#__jsm_sequences` (`name`, `value`) VALUES ('receipt', 0);
+
+CREATE TABLE IF NOT EXISTS `#__jsm_donations` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `order_id` int unsigned NOT NULL,
+  `user_id` int NOT NULL,
+  `payment_id` int unsigned DEFAULT NULL COMMENT 'The payment that paid it; NULL until then',
+  `donor_name` varchar(255) NOT NULL COMMENT 'As typed for this donation',
+  `donor_country` char(2) NOT NULL,
+  `tax_id` varchar(13) NOT NULL DEFAULT '' COMMENT 'Thai donors only',
+  `address` varchar(500) NOT NULL,
+  `amount` decimal(15,2) NOT NULL,
+  `currency` char(3) NOT NULL,
+  `created` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_order` (`order_id`),
+  UNIQUE KEY `idx_payment` (`payment_id`),
+  KEY `idx_user` (`user_id`),
+  KEY `idx_created` (`created`),
+  CONSTRAINT `fk_jsm_donations_order` FOREIGN KEY (`order_id`) REFERENCES `#__jsm_orders` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_jsm_donations_payment` FOREIGN KEY (`payment_id`) REFERENCES `#__jsm_payments` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 DEFAULT COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO `#__jsm_sequences` (`name`, `value`) VALUES ('donation_receipt', 0);

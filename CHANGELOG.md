@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.13.0] - 2026-12-12 (Donations)
+
+### Added
+- **Donations**: a *Donate* menu item (login required) where a user gives an amount in **USD** through 2C2P, chosen
+  from preset buttons or typed within the configured limits. The donor gives name, country and address in English,
+  and Thai donors a 13-digit tax ID (check digit validated).
+- A donation is an order of type `donation` (no plan, member or subscription) with its details in
+  `#__jsm_donations`. Paying it issues a **donation receipt** in a series of its own (`D000001`), with tax ID and
+  address, e-mailed with the PDF (new template *Donation receipt*).
+- Administration: **Donations** list with filters, totals, receipt download and CSV export; a *Donations* card and two
+  exports in Reports; a series filter in Receipts; a *Donations* tab in the component options.
+- Donations are off until switched on in the options.
+
+### Changed
+- Membership revenue (Reports and Dashboard), refunds made and payments by status leave donations out. The raw
+  payment, refund and order CSV exports still list everything.
+- Schema update 1.13.0.sql: `#__jsm_donations`; `#__jsm_receipts` gains `series`, `payer_tax_id`, `payer_address`
+  and numbers are unique per series; `#__jsm_orders.member_id` may be NULL.
+- `tools/migrate-com-membership` now needs JSM 1.13.0 (it reads the receipt series).
+
+### Before donations work
+- Add `USD` to the *Currencies* setting of the 2C2P plugin (default `THB`) and make sure the merchant account
+  accepts USD. Then enable donations in the options and create the menu item.
+
+### Verified
+- PHPUnit 447 tests, 2700 assertions on PHP 8.5.13 and 8.3.13; PHPStan level 6 clean against Joomla 6.2.2.
+- Real 1.12.0 → 1.13.0 upgrade on Joomla 6.0.3: install test 178/178. Clean install on Joomla 6.2.2: 176/176.
+- Live ACL test 284/284 on both sites, with mail to a local sink. No 2C2P call was made.
+- **Not yet run**: a browser walk-through, and a real payment through 2C2P.
+
 ## [1.12.0] - 2026-12-12 (Choose a plan while registering)
 
 ### Added

@@ -256,7 +256,8 @@ final class ServiceFactory
             fn (): SlipStorage => new SlipStorage($this->settings()->privateStoragePath, $this->settings()->slipMaxKb * 1024, $this->webRoot),
             $this->settings()->orderPrefix,
             $this->notifications(),
-            $this->subscriptions()
+            $this->subscriptions(),
+            fn (): array => $this->settings()->donationMethods
         );
     }
 
@@ -297,6 +298,19 @@ final class ServiceFactory
             $this->access(),
             $this->accessRules(),
             fn (): DownloadStorage => new DownloadStorage($this->settings()->privateStoragePath, $this->settings()->downloadMaxMb * 1048576, $this->webRoot)
+        );
+    }
+
+    public function donations(): DonationService
+    {
+        return new DonationService(
+            $this->db,
+            $this->clock,
+            $this->auditLog(),
+            $this->transactions(),
+            $this->orders(),
+            $this->payments(),
+            $this->settings()
         );
     }
 

@@ -816,6 +816,80 @@ try {
     check((int) $one("SELECT COUNT(*) FROM {$p}jsm_downloads WHERE id = {$p5['download']}") === 1 && is_file($stored), 'download with history cannot be deleted');
 
     // -------------------------------------------------------------------------------------------------
+    step('Donations (1.13.0)');
+    // Paid by bank transfer here: the live test never talks to 2C2P. The component settings are put back below.
+    $jsmParams = (string) $one("SELECT params FROM {$p}extensions WHERE type = 'component' AND element = 'com_jsm'");
+    $donParams = json_encode(['donations_enabled' => '1', 'donation_methods' => ['bank']] + (json_decode($jsmParams, true) ?: []));
+    $db->query("UPDATE {$p}extensions SET params = '" . $db->real_escape_string($donParams) . "' WHERE type = 'component' AND element = 'com_jsm'");
+
+    $anon = (new Browser($url))->request('index.php?option=com_jsm&view=donate');
+    check((str_contains($anon['url'], 'login') || str_contains($anon['body'], 'task=user.login')) && !str_contains($anon['body'], 'donation.submit'), 'a guest is sent to the login, not shown the donation form');
+
+    $form = $reg->request('index.php?option=com_jsm&view=donate');
+    check($form['status'] === 200 && str_contains($form['body'], 'donation.submit') && str_contains($form['body'], 'value="bank"'), 'a member sees the donation form');
+    check((bool) preg_match('/Cache-Control:[^\r\n]*no-store/i', $form['headers']), 'donation page is sent with no-store');
+
+    $donor = "Live Donor {$suffix}";
+    $gift  = ['task' => 'donation.submit', 'amount' => '25', 'name' => $donor, 'country' => 'US', 'address' => '1 Test Street', 'method' => 'bank'];
+    $count = static fn (): int => (int) $one("SELECT COUNT(*) FROM {$p}jsm_donations WHERE user_id = {$ids['reg']}");
+
+    $reg->request('index.php?option=com_jsm', $gift);
+    check($count() === 0, 'donation without a CSRF token rejected');
+
+    $token = Browser::token($form['body']);
+    $reg->request('index.php?option=com_jsm', [$token => 1, 'country' => 'TH', 'tax_id' => '1234567890123'] + $gift);
+    $reg->request('index.php?option=com_jsm', [$token => 1, 'amount' => '1'] + $gift);
+    $reg->request('index.php?option=com_jsm', [$token => 1, 'method' => 'gateway'] + $gift);
+    check($count() === 0, 'bad tax ID, amount below the minimum and a method not allowed for donations are refused');
+
+    $reg->request('index.php?option=com_jsm', [$token => 1, 'user_id' => $ids['reg2'], 'currency' => 'THB', 'status' => 'paid'] + $gift);
+    $don      = $row("SELECT * FROM {$p}jsm_donations WHERE user_id = {$ids['reg']}");
+    $donOrder = (int) ($don['order_id'] ?? 0);
+    $ord      = $row("SELECT * FROM {$p}jsm_orders WHERE id = {$donOrder}");
+    check($don !== null && $ord !== null && $ord['order_type'] === 'donation' && $ord['status'] === 'pending' && $ord['total'] === '25.00' && $ord['currency'] === 'USD' && $ord['member_id'] === null && $ord['subscription_id'] === null, 'donation recorded as an unpaid USD order; forged fields ignored', json_encode($ord));
+
+    $donPay   = $row("SELECT * FROM {$p}jsm_payments WHERE order_id = {$donOrder}");
+    $donPayId = (int) ($donPay['id'] ?? 0);
+    check($donPay !== null && $donPay['provider'] === 'bank' && $donPay['amount'] === '25.00', 'payment started for the donated amount');
+    $peek = $other->request('index.php?option=com_jsm&view=order&id=' . $donOrder);
+    check($peek['status'] === 404 && !str_contains($peek['body'], $donor), 'another member gets 404 for the donation order', (string) $peek['status']);
+
+    $png = tempnam(sys_get_temp_dir(), 'slip');
+    $img = imagecreatetruecolor(8, 8);
+    imagestring($img, 1, 0, 0, $suffix, 0xFF00FF);
+    imagepng($img, $png);
+    $payPage = $reg->request('index.php?option=com_jsm&view=payment&id=' . $donPayId);
+    $reg->request('index.php?option=com_jsm', ['task' => 'payment.slip', 'id' => $donPayId, Browser::token($payPage['body']) => 1, 'slip' => new \CURLFile($png, 'image/png', 'gift.png')]);
+    @unlink($png);
+    $detail = $su->request('administrator/index.php?option=com_jsm&view=payment&id=' . $donPayId);
+    $su->request('administrator/index.php?option=com_jsm', ['task' => 'payment.approve', 'id' => $donPayId, 'amount_received' => '25.00', Browser::token($detail['body']) => 1]);
+    check($one("SELECT status FROM {$p}jsm_orders WHERE id = {$donOrder}") === 'paid' && (int) $one("SELECT payment_id FROM {$p}jsm_donations WHERE order_id = {$donOrder}") === $donPayId, 'approval marks the donation paid');
+
+    $donReceipt = $row("SELECT * FROM {$p}jsm_receipts WHERE payment_id = {$donPayId}");
+    $donRcId    = (int) ($donReceipt['id'] ?? 0);
+    check($donReceipt !== null && $donReceipt['series'] === 'donation' && str_starts_with((string) $donReceipt['receipt_number'], 'D') && $donReceipt['payer_name'] === $donor, 'a donation receipt is issued in its own series', json_encode($donReceipt));
+
+    $payPage = $reg->request('index.php?option=com_jsm&view=payment&id=' . $donPayId);
+    $pdf     = $reg->request('index.php?option=com_jsm&task=receipt.download&id=' . $donRcId . '&' . Browser::token($payPage['body']) . '=1', null, false);
+    check($pdf['status'] === 200 && str_starts_with($pdf['body'], '%PDF-'), 'donor downloads the donation receipt', (string) $pdf['status']);
+    $otherTok = Browser::token($other->request('index.php?option=com_jsm&view=orders')['body']);
+    $peek     = $other->request('index.php?option=com_jsm&task=receipt.download&id=' . $donRcId . '&' . $otherTok . '=1', null, false);
+    check($peek['status'] === 404 && !str_starts_with($peek['body'], '%PDF-'), 'another member gets 404 for the donation receipt', (string) $peek['status']);
+
+    check($manager->request('administrator/index.php?option=com_jsm&view=donations')['status'] === 403, 'donations page returns 403 to a Manager');
+    $admDon = $mgr->request('administrator/index.php?option=com_jsm&view=donations&filter[search]=' . urlencode($donor));
+    check($admDon['status'] === 200 && str_contains($admDon['body'], $donor) && !str_contains($admDon['body'], 'donations.export'), 'administrator sees the donation list without the export button');
+    $exp = $mgr->request('administrator/index.php?option=com_jsm', ['task' => 'donations.export', Browser::token($admDon['body']) => 1]);
+    check(!str_contains($exp['headers'], 'text/csv'), 'donation CSV export denied without jsm.export');
+    $suDon = $su->request('administrator/index.php?option=com_jsm&view=donations&filter[search]=' . urlencode($donor));
+    $exp   = $su->request('administrator/index.php?option=com_jsm', ['task' => 'donations.export', Browser::token($suDon['body']) => 1]);
+    check(str_contains($exp['headers'], 'text/csv') && str_contains($exp['body'], $donor), 'donation CSV export returns the donor');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'donation.export' AND actor_id = {$ids['su']}") === 1, 'donation export audited');
+
+    $db->query("UPDATE {$p}extensions SET params = '" . $db->real_escape_string($jsmParams) . "' WHERE type = 'component' AND element = 'com_jsm'");
+    $db->query("UPDATE {$p}jsm_notifications SET status = 'skipped' WHERE user_id = {$ids['reg']}"); // keep them away from any scheduler run
+
+    // -------------------------------------------------------------------------------------------------
     step('Reports and CSV exports (Phase 7)');
     // A few days either side of today, so the range holds this run's payments whatever the site time zone is.
     $from    = gmdate('Y-m-d', time() - 2 * 86400);
@@ -834,7 +908,7 @@ try {
     check(!str_contains($csv['body'], 'tok_') && !str_contains(strtolower($csv['body']), 'provider_token_ref'), 'no saved-method token column in the export');
     check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'report.export' AND actor_id = {$ids['su']}") === 1, 'report export audited');
 
-    foreach (['revenue', 'plans', 'methods', 'refunds', 'orders', 'subscriptions'] as $type) {
+    foreach (['revenue', 'plans', 'methods', 'refunds', 'orders', 'subscriptions', 'donations', 'donations-by-period'] as $type) {
         $r = $export($su, ['type' => $type, 'from' => $from, 'to' => $to, 'granularity' => 'month', $repToken => 1]);
         check(str_contains($r['headers'], 'text/csv') && substr_count($r['body'], "\n") >= 1, $type . ' CSV export works');
     }
@@ -1132,6 +1206,11 @@ try {
     $planList = implode(',', array_filter($planIds) ?: [0]);
     $mList    = implode(',', $mIds ?: [0]);
     // Billing rows of the throwaway users (test site only; children first).
+    if (isset($jsmParams)) {
+        $db->query("UPDATE {$p}extensions SET params = '" . $db->real_escape_string($jsmParams) . "' WHERE type = 'component' AND element = 'com_jsm'");
+    }
+
+    $db->query("DELETE FROM {$p}jsm_donations WHERE user_id IN ({$idList})");
     $db->query("DELETE h FROM {$p}jsm_subscription_history h JOIN {$p}jsm_subscriptions s ON s.id = h.subscription_id WHERE s.user_id IN ({$idList})");
     $db->query("DELETE u FROM {$p}jsm_coupon_usages u JOIN {$p}jsm_orders o ON o.id = u.order_id WHERE o.user_id IN ({$idList})");
     $db->query("DELETE i FROM {$p}jsm_order_items i JOIN {$p}jsm_orders o ON o.id = i.order_id WHERE o.user_id IN ({$idList})");

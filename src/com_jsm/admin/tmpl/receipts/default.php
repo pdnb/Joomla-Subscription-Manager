@@ -54,6 +54,7 @@ $day       = static function (?string $v): string {
                     <tr class="row<?php echo $i % 2; ?>">
                         <th scope="row">
                             <?php echo $this->escape((string) $item->receipt_number); ?>
+                            <div class="small text-muted fw-normal"><?php echo Text::_('COM_JSM_RECEIPT_SERIES_' . strtoupper((string) $item->series)); ?></div>
                             <?php if (\in_array((string) $item->payment_status, ['refunded', 'partially_refunded'], true)) : ?>
                                 <div><?php echo JsmHtml::statusBadge((string) $item->payment_status, Text::_('COM_JSM_PAYMENT_STATUS_' . strtoupper((string) $item->payment_status))); ?></div>
                             <?php endif; ?>

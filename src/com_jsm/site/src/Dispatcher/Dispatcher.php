@@ -26,7 +26,7 @@ use Joomla\CMS\Uri\Uri;
 class Dispatcher extends ComponentDispatcher
 {
     /** Views that only an authenticated member may open. */
-    public const MEMBER_VIEWS = ['member', 'profile', 'checkout', 'orders', 'order', 'change', 'payments', 'payment', 'paymentresult', 'downloads'];
+    public const MEMBER_VIEWS = ['member', 'profile', 'checkout', 'orders', 'order', 'change', 'payments', 'payment', 'paymentresult', 'downloads', 'donate'];
 
     /**
      * Tasks reachable without a login: provider webhooks (authenticated by their signature instead) and the
@@ -61,7 +61,7 @@ class Dispatcher extends ComponentDispatcher
                 $return = base64_encode(Route::_('index.php?option=com_jsm&view=checkout&plan_id=' . $planId, false, Route::TLS_IGNORE, true));
             }
 
-            $this->app->enqueueMessage(Text::_('COM_JSM_LOGIN_REQUIRED'), 'notice');
+            $this->app->enqueueMessage(Text::_($view === 'donate' ? 'COM_JSM_LOGIN_REQUIRED_DONATE' : 'COM_JSM_LOGIN_REQUIRED'), 'notice');
             $this->app->redirect(Route::_('index.php?option=com_users&view=login&return=' . urlencode($return), false));
         }
     }

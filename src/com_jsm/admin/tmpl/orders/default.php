@@ -51,7 +51,7 @@ $date      = static fn (?string $v): string => $v ? HTMLHelper::_('date', $v, Te
                             <div class="small text-muted"><?php echo Text::_('COM_JSM_ORDER_TYPE_' . strtoupper((string) $item->order_type)); ?></div>
                         </th>
                         <td><?php echo $this->escape($item->name ?? Text::_('COM_JSM_USER_MISSING')); ?><div class="small text-muted"><?php echo $this->escape((string) $item->email); ?></div></td>
-                        <td class="d-none d-md-table-cell"><?php echo $this->escape((string) $item->plan_title); ?></td>
+                        <td class="d-none d-md-table-cell"><?php echo $item->order_type === 'donation' ? Text::_('COM_JSM_ORDER_TYPE_DONATION') : $this->escape((string) $item->plan_title); ?></td>
                         <td class="text-end">
                             <?php echo JsmHtml::money((string) $item->total, (string) $item->currency); ?>
                             <?php if ($item->coupon_code) : ?><div class="small text-muted"><?php echo $this->escape((string) $item->coupon_code); ?></div><?php endif; ?>

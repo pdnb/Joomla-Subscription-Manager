@@ -74,6 +74,8 @@ class HtmlView extends BaseHtmlView
             'movement'  => $reports->subscriptionMovement($range),
             'byPlan'    => $reports->subscriptionsByPlan(),
             'members'   => $reports->members($range),
+            'donations' => $reports->donationTotals($range),
+            'donationPeriods' => $reports->donationsByPeriod($range, $zone, $this->granularity),
         ];
 
         $this->getDocument()->getWebAssetManager()->useStyle('com_jsm.admin');

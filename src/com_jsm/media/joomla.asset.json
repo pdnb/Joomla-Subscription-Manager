@@ -21,6 +21,12 @@
             "uri": "com_jsm/qr.js",
             "dependencies": ["qrcode"],
             "attributes": {"defer": true}
+        },
+        {
+            "name": "com_jsm.donate",
+            "type": "script",
+            "uri": "com_jsm/donate.js",
+            "attributes": {"defer": true}
         }
     ]
 }

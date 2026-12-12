@@ -32,6 +32,7 @@ final class ListQueries
     public const WEBHOOK_ORDERING = ['w.id', 'w.provider', 'w.status', 'w.received_at'];
     public const NOTIFICATION_ORDERING = ['n.id', 'n.event', 'n.status', 'n.created', 'n.sent_at'];
     public const RECEIPT_ORDERING = ['r.id', 'r.receipt_number', 'r.seq', 'r.issued_on', 'r.payer_name', 'r.amount'];
+    public const DONATION_ORDERING = ['d.id', 'd.created', 'd.donor_name', 'd.amount', 'o.status'];
 
     /**
      * @param array{search?: string, state?: string|int|null, plan_type?: string, category_id?: int|string, ordering?: string, direction?: string} $f
@@ -375,13 +376,13 @@ final class ListQueries
      * Receipts with the status of the payment they were issued for. The date filters are inclusive Y-m-d bounds
      * on the issue date.
      *
-     * @param array{search?: string, source?: string, date_from?: string, date_to?: string, ordering?: string, direction?: string} $f
+     * @param array{search?: string, source?: string, series?: string, date_from?: string, date_to?: string, ordering?: string, direction?: string} $f
      */
     public static function receipts(DatabaseInterface $db, array $f): QueryInterface
     {
         $q = $db->createQuery()
             ->select($db->quoteName([
-                'r.id', 'r.receipt_number', 'r.seq', 'r.payment_id', 'r.order_id', 'r.user_id', 'r.issued_on', 'r.source',
+                'r.id', 'r.receipt_number', 'r.seq', 'r.series', 'r.payment_id', 'r.order_id', 'r.user_id', 'r.issued_on', 'r.source',
                 'r.payer_name', 'r.payer_email', 'r.description', 'r.amount', 'r.currency', 'r.emailed_at',
             ]))
             ->select($db->quoteName(['p.status', 'p.payment_number', 'o.order_number'], ['payment_status', 'payment_number', 'order_number']))
@@ -392,6 +393,11 @@ final class ListQueries
         if (!empty($f['source'])) {
             $source = (string) $f['source'];
             $q->where($db->quoteName('r.source') . ' = :source')->bind(':source', $source);
+        }
+
+        if (!empty($f['series'])) {
+            $series = (string) $f['series'];
+            $q->where($db->quoteName('r.series') . ' = :series')->bind(':series', $series);
         }
 
         $bounds = [];
@@ -418,6 +424,90 @@ final class ListQueries
         }
 
         return $q->order(self::orderClause($db, $f, self::RECEIPT_ORDERING, 'r.id'));
+    }
+
+    /**
+     * Donations with their order, applied payment and receipt. The date filters are inclusive days in $zone.
+     *
+     * @param array{search?: string, status?: string, date_from?: string, date_to?: string, ordering?: string, direction?: string} $f
+     */
+    public static function donations(DatabaseInterface $db, array $f, \DateTimeZone $zone): QueryInterface
+    {
+        $q = $db->createQuery()
+            ->select($db->quoteName([
+                'd.id', 'd.order_id', 'd.user_id', 'd.payment_id', 'd.donor_name', 'd.donor_country', 'd.tax_id', 'd.address',
+                'd.amount', 'd.currency', 'd.created',
+            ]))
+            ->select($db->quoteName(
+                ['u.email', 'o.order_number', 'o.status', 'p.status', 'p.provider', 'm.title', 'r.id', 'r.receipt_number'],
+                ['email', 'order_number', 'order_status', 'payment_status', 'provider', 'method_title', 'receipt_id', 'receipt_number']
+            ));
+        self::donationFilter($db, $q, $f, $zone);
+
+        return $q->order(self::orderClause($db, $f, self::DONATION_ORDERING, 'd.id'));
+    }
+
+    /**
+     * Totals of the filtered donations that were paid: per currency, their number and amount less refunds.
+     *
+     * @param array{search?: string, status?: string, date_from?: string, date_to?: string} $f
+     */
+    public static function donationSums(DatabaseInterface $db, array $f, \DateTimeZone $zone): QueryInterface
+    {
+        $q = $db->createQuery()
+            ->select($db->quoteName('d.currency'))
+            ->select('COUNT(*) AS ' . $db->quoteName('donations'))
+            ->select('SUM(' . $db->quoteName('p.amount') . ' - ' . $db->quoteName('p.refunded_amount') . ') AS ' . $db->quoteName('net'));
+        self::donationFilter($db, $q, $f, $zone);
+
+        return $q->where($db->quoteName('d.payment_id') . ' IS NOT NULL')
+            ->group($db->quoteName('d.currency'))
+            ->order($db->quoteName('d.currency'));
+    }
+
+    /**
+     * @param array{search?: string, status?: string, date_from?: string, date_to?: string} $f
+     */
+    private static function donationFilter(DatabaseInterface $db, QueryInterface $q, array $f, \DateTimeZone $zone): void
+    {
+        $q->from($db->quoteName('#__jsm_donations', 'd'))
+            ->join('INNER', $db->quoteName('#__jsm_orders', 'o'), $db->quoteName('o.id') . ' = ' . $db->quoteName('d.order_id'))
+            ->join('LEFT', $db->quoteName('#__users', 'u'), $db->quoteName('u.id') . ' = ' . $db->quoteName('d.user_id'))
+            ->join('LEFT', $db->quoteName('#__jsm_payments', 'p'), $db->quoteName('p.id') . ' = ' . $db->quoteName('d.payment_id'))
+            ->join('LEFT', $db->quoteName('#__jsm_payment_methods', 'm'), $db->quoteName('m.id') . ' = ' . $db->quoteName('p.payment_method_id'))
+            ->join('LEFT', $db->quoteName('#__jsm_receipts', 'r'), $db->quoteName('r.payment_id') . ' = ' . $db->quoteName('d.payment_id'));
+
+        if (!empty($f['status'])) {
+            $status = (string) $f['status'];
+            $q->where($db->quoteName('o.status') . ' = :status')->bind(':status', $status);
+        }
+
+        $utc    = new \DateTimeZone('UTC');
+        $bounds = [];
+
+        foreach (['date_from' => '>=', 'date_to' => '<'] as $key => $op) {
+            $date = substr(trim((string) ($f[$key] ?? '')), 0, 10);
+
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) === 1) {
+                $day          = new \DateTimeImmutable($date, $zone);
+                $day          = $key === 'date_to' ? $day->modify('+1 day') : $day;
+                $bounds[$key] = $day->setTimezone($utc)->format('Y-m-d H:i:s'); // bound by reference: one variable per placeholder
+                $q->where($db->quoteName('d.created') . ' ' . $op . ' :' . $key)->bind(':' . $key, $bounds[$key]);
+            }
+        }
+
+        $search = trim((string) ($f['search'] ?? ''));
+
+        if ($search !== '') {
+            $like = '%' . str_replace(' ', '%', $search) . '%';
+            $q->where('(' . implode(' OR ', [
+                $db->quoteName('d.donor_name') . ' LIKE :s1',
+                $db->quoteName('u.email') . ' LIKE :s2',
+                $db->quoteName('d.tax_id') . ' LIKE :s3',
+                $db->quoteName('r.receipt_number') . ' LIKE :s4',
+                $db->quoteName('o.order_number') . ' LIKE :s5',
+            ]) . ')')->bind(':s1', $like)->bind(':s2', $like)->bind(':s3', $like)->bind(':s4', $like)->bind(':s5', $like);
+        }
     }
 
     /**

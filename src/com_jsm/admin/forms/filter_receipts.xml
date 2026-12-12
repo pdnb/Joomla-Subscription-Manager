@@ -9,6 +9,11 @@
 			<option value="jsm">COM_JSM_RECEIPT_SOURCE_JSM</option>
 			<option value="j3">COM_JSM_RECEIPT_SOURCE_J3</option>
 		</field>
+		<field name="series" type="list" label="COM_JSM_HEADING_SERIES" class="js-select-submit-on-change" validate="options">
+			<option value="">COM_JSM_FILTER_SELECT_RECEIPT_SERIES</option>
+			<option value="membership">COM_JSM_RECEIPT_SERIES_MEMBERSHIP</option>
+			<option value="donation">COM_JSM_RECEIPT_SERIES_DONATION</option>
+		</field>
 	</fields>
 	<fields name="list">
 		<field name="fullordering" type="list" label="JGLOBAL_SORT_BY" class="js-select-submit-on-change" default="r.id DESC" validate="options">

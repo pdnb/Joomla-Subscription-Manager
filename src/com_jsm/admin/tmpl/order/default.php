@@ -7,6 +7,7 @@
 
 \defined('_JEXEC') or die;
 
+use Jsm\Component\Jsm\Administrator\Domain\Countries;
 use Jsm\Component\Jsm\Administrator\Helper\JsmHtml;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -60,6 +61,18 @@ $m    = static fn (string $v): string => JsmHtml::money($v, (string) $o->currenc
         </div>
 
         <div class="col-lg-8">
+            <?php if ($this->donation !== null) : ?>
+            <div class="card mb-3">
+                <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_('COM_JSM_ORDER_TYPE_DONATION'); ?></h2></div>
+                <dl class="card-body row mb-0">
+                    <dt class="col-sm-3"><?php echo Text::_('COM_JSM_HEADING_TOTAL'); ?></dt><dd class="col-sm-9 fw-bold"><?php echo $m((string) $o->total); ?></dd>
+                    <dt class="col-sm-3"><?php echo Text::_('COM_JSM_HEADING_DONOR'); ?></dt><dd class="col-sm-9"><?php echo $this->escape((string) $this->donation->donor_name); ?></dd>
+                    <dt class="col-sm-3"><?php echo Text::_('COM_JSM_HEADING_COUNTRY'); ?></dt><dd class="col-sm-9"><?php echo $this->escape(Countries::name((string) $this->donation->donor_country)); ?></dd>
+                    <dt class="col-sm-3"><?php echo Text::_('COM_JSM_HEADING_TAX_ID'); ?></dt><dd class="col-sm-9"><?php echo $this->escape((string) $this->donation->tax_id) ?: '—'; ?></dd>
+                    <dt class="col-sm-3"><?php echo Text::_('COM_JSM_HEADING_ADDRESS'); ?></dt><dd class="col-sm-9"><?php echo nl2br($this->escape((string) $this->donation->address)); ?></dd>
+                </dl>
+            </div>
+            <?php elseif ($i !== null) : ?>
             <div class="card mb-3">
                 <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_('COM_JSM_ORDER_ITEM_SNAPSHOT'); ?></h2></div>
                 <table class="table mb-0">
@@ -95,6 +108,7 @@ $m    = static fn (string $v): string => JsmHtml::money($v, (string) $o->currenc
                 </table>
                 <?php if (trim((string) $o->notes) !== '') : ?><p class="card-footer small mb-0"><?php echo $this->escape((string) $o->notes); ?></p><?php endif; ?>
             </div>
+            <?php endif; ?>
 
             <div class="card mb-3">
                 <div class="card-header"><h2 class="h5 mb-0"><?php echo Text::_('COM_JSM_MEMBER_PAYMENTS'); ?></h2></div>

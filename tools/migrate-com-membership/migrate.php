@@ -1003,7 +1003,7 @@ final class Migration
     {
         $this->db->setQuery("INSERT IGNORE INTO #__jsm_sequences (name, value) VALUES ('receipt', 0)")->execute();
         $last = (int) $this->db->setQuery("SELECT value FROM #__jsm_sequences WHERE name = 'receipt' FOR UPDATE")->loadResult();
-        $max  = (int) $this->db->setQuery('SELECT COALESCE(MAX(seq), 0) FROM #__jsm_receipts')->loadResult();
+        $max  = (int) $this->db->setQuery('SELECT COALESCE(MAX(seq), 0) FROM #__jsm_receipts WHERE series = \'membership\'')->loadResult();
         $next = max($last, $max) + 1;
         $this->db->setQuery("UPDATE #__jsm_sequences SET value = $next WHERE name = 'receipt'")->execute();
 
@@ -1012,7 +1012,7 @@ final class Migration
 
     private function syncReceiptSequence(): void
     {
-        $max = (int) $this->db->setQuery('SELECT COALESCE(MAX(seq), 0) FROM #__jsm_receipts')->loadResult();
+        $max = (int) $this->db->setQuery('SELECT COALESCE(MAX(seq), 0) FROM #__jsm_receipts WHERE series = \'membership\'')->loadResult();
         $this->db->setQuery(
             "INSERT INTO #__jsm_sequences (name, value) VALUES ('receipt', $max) ON DUPLICATE KEY UPDATE value = GREATEST(value, $max)"
         )->execute();

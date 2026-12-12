@@ -237,6 +237,15 @@ if (!empty($opts['from'])) {
     check($fromSchema !== '' && version_compare($fromSchema, $version, '<'), 'previous schema ' . $fromSchema . ' is older than ' . $version);
 }
 
+$donationSchema = static function () use ($one, $p, $hasTable, $hasColumn, $hasIndex, $hasFk): bool {
+    return $hasTable('jsm_donations') && $hasIndex('jsm_donations', 'idx_order') && $hasIndex('jsm_donations', 'idx_payment')
+        && $hasFk('fk_jsm_donations_order') && $hasFk('fk_jsm_donations_payment')
+        && $hasColumn('jsm_receipts', 'series') && $hasColumn('jsm_receipts', 'payer_tax_id') && $hasColumn('jsm_receipts', 'payer_address')
+        && $hasIndex('jsm_receipts', 'idx_series_seq') && !$hasIndex('jsm_receipts', 'idx_seq')
+        && $one("SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}jsm_orders' AND COLUMN_NAME = 'member_id'") === 'YES'
+        && (int) $one("SELECT COUNT(*) FROM {$p}jsm_sequences WHERE name = 'donation_receipt'") === 1;
+};
+
 $cleanInstall = $jsmTables() === 0 && !$extId('com_jsm');
 
 // ---------------------------------------------------------------------------
@@ -245,11 +254,11 @@ step($cleanInstall ? 'Clean install' : (!empty($opts['from']) ? 'Upgrade from th
 check($code === 0 && str_contains($out, 'installed successfully'), 'Joomla installer reports success', $code === 0 ? '' : $out);
 check((bool) $extId('com_jsm') && (bool) $extId('pkg_jsm'), 'com_jsm and pkg_jsm registered');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE element = 'com_jsm'") === 1, 'com_jsm enabled');
-check($jsmTables() === 25, '25 #__jsm_* tables', (string) $jsmTables());
+check($jsmTables() === 26, '26 #__jsm_* tables', (string) $jsmTables());
 check((int) $one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%' AND (ENGINE <> 'InnoDB' OR TABLE_COLLATION NOT LIKE 'utf8mb4%')") === 0, 'all tables InnoDB + utf8mb4');
-check((int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%'") === 28, '28 foreign keys');
+check((int) $one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME LIKE '{$p}jsm\\_%'") === 30, '30 foreign keys');
 check($schema() === $version, 'schema version recorded', (string) $schema());
-check($menus() === 18, '18 admin menu entries', (string) $menus());
+check($menus() === 19, '19 admin menu entries', (string) $menus());
 check((int) $one("SELECT COUNT(*) FROM {$p}assets WHERE name = 'com_jsm'") === 1, 'ACL asset created');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plg_system_jsm installed and enabled');
 check($hasIndex('jsm_plans', 'idx_catalog'), 'plan catalogue index present');
@@ -264,8 +273,9 @@ check($hasTable('jsm_plan_usergroups') && $hasFk('fk_jsm_plan_usergroups_plan') 
 check($one("SELECT CONCAT(plugin, ':', state) FROM {$p}jsm_payment_methods WHERE plugin = 'twoctwop'") === 'twoctwop:0' && (int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'twoctwop'") === 1, '2C2P plugin installed and enabled, its method seeded unpublished (1.7.0)');
 check($one("SELECT CONCAT(plugin, ':', state, ':', ordering) FROM {$p}jsm_payment_methods WHERE plugin = 'offline'") === 'offline:0:99', 'offline payment method seeded unpublished for staff grants (1.11.0)');
 check($hasColumn('jsm_members', 'signup_plan_id') && $hasColumn('jsm_members', 'signup_plan_at'), 'registration plan columns present on the member table (1.12.0)');
+check($donationSchema(), 'donation table, donation receipt series and sequence, and nullable order member present (1.13.0)');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'task' AND element = 'jsm'") === 1, 'plg_task_jsm installed and enabled (1.5.0)');
-check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm' AND language = '' AND subject LIKE 'COM\\_JSM\\_MAIL\\_%' AND params LIKE '%\"tags\"%'") === 16, '16 JSM mail templates registered with their tags', (string) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm'"));
+check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm' AND language = '' AND subject LIKE 'COM\\_JSM\\_MAIL\\_%' AND params LIKE '%\"tags\"%'") === 17, '17 JSM mail templates registered with their tags', (string) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm'"));
 
 foreach ([
     'administrator/components/com_jsm/services/provider.php',
@@ -299,6 +309,13 @@ foreach ([
     'components/com_jsm/src/Controller/WebhookController.php',
     'components/com_jsm/tmpl/payment/default.php',
     'components/com_jsm/tmpl/payments/default.xml',
+    'components/com_jsm/src/Controller/DonationController.php',
+    'components/com_jsm/tmpl/donate/default.php',
+    'components/com_jsm/tmpl/donate/default.xml',
+    'administrator/components/com_jsm/forms/filter_donations.xml',
+    'administrator/components/com_jsm/tmpl/donations/default.php',
+    'administrator/components/com_jsm/src/Service/DonationService.php',
+    'media/com_jsm/js/donate.js',
     'components/com_jsm/tmpl/paymentresult/default.php',
     'administrator/components/com_jsm/src/Service/PaymentService.php',
     'administrator/components/com_jsm/tmpl/payment/default.php',
@@ -328,7 +345,12 @@ foreach ([
 }
 
 $assets = json_decode((string) file_get_contents($site . '/media/com_jsm/joomla.asset.json'), true);
-check(array_column($assets['assets'] ?? [], 'name') === ['com_jsm.admin', 'com_jsm.site', 'com_jsm.qr'], 'Web Asset Manager registry lists com_jsm.admin, com_jsm.site and com_jsm.qr');
+check(array_column($assets['assets'] ?? [], 'name') === ['com_jsm.admin', 'com_jsm.site', 'com_jsm.qr', 'com_jsm.donate'], 'Web Asset Manager registry lists com_jsm.admin, com_jsm.site, com_jsm.qr and com_jsm.donate');
+
+step('HTTP: the donation page needs a login (1.13.0)');
+$donate = httpGet($url, $url . '/index.php?option=com_jsm&view=donate');
+check(str_contains($donate['url'], 'com_users') || str_contains($donate['url'], 'login'), 'donation page sends guests to login', implode(' -> ', $donate['hops']));
+check(!str_contains($donate['body'], 'value="donation.submit"'), 'guests are not shown the donation form');
 
 step('HTTP: payment pages and webhook endpoint');
 $pay = httpGet($url, $url . '/index.php?option=com_jsm&view=payments');
@@ -459,7 +481,7 @@ check($code === 0, 'upgrade installer reports success', $code === 0 ? '' : $out)
 check($schema() === $probeVersion, 'schema advanced to ' . $probeVersion, (string) $schema());
 check((int) $one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{$p}jsm_audit_logs' AND INDEX_NAME = 'idx_install_probe'") > 0, 'update SQL applied');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = '{$marker}'") === 1, 'existing data kept across upgrade');
-check($menus() === 18, 'menu entries not duplicated', (string) $menus());
+check($menus() === 19, 'menu entries not duplicated', (string) $menus());
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 0, 'upgrade keeps an administrator-disabled plugin disabled');
 
 // ---------------------------------------------------------------------------
@@ -475,7 +497,7 @@ check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND f
 check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment'") === 0 && !is_dir($site . '/plugins/jsmpayment/gateway'), 'jsmpayment plugins removed with the package');
 check((int) $one("SELECT COUNT(*) FROM {$p}jsm_payment_methods WHERE plugin IN ('bank', 'promptpay', 'gateway')") === 3, 'payment method rows retained');
 check(!is_dir($site . '/administrator/components/com_jsm') && !is_dir($site . '/components/com_jsm') && !is_dir($site . '/media/com_jsm'), 'component and media files removed');
-check($jsmTables() === 25, 'all 25 tables retained');
+check($jsmTables() === 26, 'all 26 tables retained');
 check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND folder = 'content' AND element = 'jsm'") && !is_dir($site . '/plugins/content/jsm'), 'plg_content_jsm removed with the package');
 check(!$one("SELECT extension_id FROM {$p}extensions WHERE type = 'plugin' AND folder = 'task' AND element = 'jsm'") && !is_dir($site . '/plugins/task/jsm'), 'plg_task_jsm removed with the package');
 check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm'") === 0, 'JSM mail templates removed');
@@ -498,6 +520,14 @@ $db->query("DROP TABLE {$p}jsm_charge_attempts, {$p}jsm_task_runs");
 $db->query("ALTER TABLE {$p}jsm_notifications DROP INDEX idx_related, DROP COLUMN locked_until, DROP COLUMN modified");
 // ... and from 1.11.0 (before the plan chosen on the registration form).
 $db->query("ALTER TABLE {$p}jsm_members DROP COLUMN signup_plan_at, DROP COLUMN signup_plan_id");
+// ... and from before 1.13.0 (before donations): one receipt series, and every order had a member.
+$db->query("DROP TABLE {$p}jsm_donations");
+$db->query("ALTER TABLE {$p}jsm_receipts DROP INDEX idx_series_seq, DROP COLUMN series, DROP COLUMN payer_tax_id, DROP COLUMN payer_address, ADD UNIQUE KEY idx_seq (seq)");
+$db->query("DELETE FROM {$p}jsm_sequences WHERE name = 'donation_receipt'");
+$db->query('SET FOREIGN_KEY_CHECKS = 0');
+$db->query("ALTER TABLE {$p}jsm_orders MODIFY member_id int unsigned NOT NULL");
+$db->query('SET FOREIGN_KEY_CHECKS = 1');
+check(!$donationSchema(), 'retained tables simulated without the donation schema');
 [$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($zip));
 check($code === 0, 'reinstall succeeds', $code === 0 ? '' : $out);
 check($schema() === $version, 'schema version ' . $version, (string) $schema());
@@ -507,10 +537,11 @@ check($hasColumn('jsm_payments', 'instructions') && $hasColumn('jsm_transactions
 check((int) $one("SELECT COUNT(*) FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND enabled = 1") === 4 && $one("SELECT COUNT(*) FROM {$p}jsm_payment_methods WHERE plugin = 'twoctwop'") === '1', 'payment plugins enabled again and the 2C2P method present after reinstall');
 check($one("SELECT COUNT(*) FROM {$p}jsm_payment_methods WHERE plugin = 'offline'") === '1', 'offline method present once after reinstall');
 check($hasTable('jsm_downloads') && $hasTable('jsm_download_logs'), 'download tables created on retained 1.3.0 tables');
-check($hasTable('jsm_charge_attempts') && $hasTable('jsm_task_runs') && $hasFk('fk_jsm_charge_attempts_subscription') && $jsmTables() === 25, 'renewal tables created on retained 1.4.0 tables');
+check($hasTable('jsm_charge_attempts') && $hasTable('jsm_task_runs') && $hasFk('fk_jsm_charge_attempts_subscription') && $jsmTables() === 26, 'renewal tables created on retained 1.4.0 tables');
 check($hasColumn('jsm_notifications', 'locked_until') && $hasColumn('jsm_notifications', 'modified') && $hasIndex('jsm_notifications', 'idx_related'), 'postflight repaired the 1.5.0 notification columns on retained 1.4.0 tables');
 check($hasColumn('jsm_members', 'signup_plan_id') && $hasColumn('jsm_members', 'signup_plan_at'), 'postflight repaired the 1.12.0 registration plan columns on retained 1.11.0 tables');
-check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm' AND language = ''") === 16, 'mail templates registered again after reinstall');
+check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm' AND language = ''") === 17, 'mail templates registered again after reinstall');
+check($donationSchema(), 'donation schema restored on retained tables from before 1.13.0');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'task' AND element = 'jsm'") === 1, 'task plugin enabled again after reinstall');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'content' AND element = 'jsm'") === 1, 'content plugin enabled again after reinstall');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'system' AND element = 'jsm'") === 1, 'plugin enabled again after reinstall');

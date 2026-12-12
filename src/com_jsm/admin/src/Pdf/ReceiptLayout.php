@@ -17,12 +17,12 @@ use Jsm\Component\Jsm\Administrator\Domain\Money;
  * right, reference number and date on the right, a blue "RECEIPT" title, the payer block and a bordered
  * "Chargeable items" table with the amount in words. Everything is set in Courier, as the J3 PDFs were.
  */
-final class ReceiptLayout
+class ReceiptLayout
 {
-    private const LEFT   = 15.5;
-    private const RIGHT  = 195.0;
-    private const MARGIN = 17.0;
-    private const PT     = 10.0;
+    protected const LEFT   = 15.5;
+    protected const RIGHT  = 195.0;
+    protected const MARGIN = 17.0;
+    protected const PT     = 10.0;
     private const GREY   = [207, 207, 207];
 
     /**
@@ -33,6 +33,16 @@ final class ReceiptLayout
      * @param string      $footer  centred italic line below the table
      */
     public static function render(object $receipt, ?string $logo = null, string $issuer = '', string $footer = ''): string
+    {
+        return self::document('RECEIPT', $receipt, self::payerRows($receipt), $logo, $issuer, $footer);
+    }
+
+    /**
+     * The whole page: header, reference, title, payer block, items table and footer.
+     *
+     * @param array<string, string> $payer label => value
+     */
+    protected static function document(string $title, object $receipt, array $payer, ?string $logo, string $issuer, string $footer): string
     {
         $pdf = new PdfDocument();
         $pdf->setTitle('Receipt ' . (string) $receipt->receipt_number);
@@ -51,10 +61,10 @@ final class ReceiptLayout
         $y += 28.0;
         $pdf->setFont('Courier', 'B', 12.0);
         $pdf->setTextColor(0, 121, 187);
-        $pdf->cell(0.0, $y, PdfDocument::PAGE_WIDTH, 6.0, 'RECEIPT', 'C');
+        $pdf->cell(0.0, $y, PdfDocument::PAGE_WIDTH, 6.0, $title, 'C');
         $pdf->setTextColor(0, 0, 0);
 
-        $y = self::payer($pdf, $receipt, $y + 12.0);
+        $y = self::payer($pdf, $payer, $y + 12.0);
 
         $tableBottom = self::table($pdf, $receipt, $y + 5.0);
 
@@ -103,18 +113,27 @@ final class ReceiptLayout
         return $bottom;
     }
 
-    /** Name, affiliation, country and e-mail; returns the y coordinate below the block. */
-    private static function payer(PdfDocument $pdf, object $receipt, float $y): float
+    /** @return array<string, string> name, affiliation, country and e-mail */
+    private static function payerRows(object $receipt): array
     {
-        $labelX = 32.0;
-        $valueX = 65.0;
-        $width  = self::RIGHT - $valueX - 2.0;
-        $rows   = [
+        return [
             'Name & Surname:' => trim((string) $receipt->payer_name) . ' (Member ID: ' . (int) $receipt->user_id . ')',
             'Affiliation:'    => (string) $receipt->payer_affiliation,
             'Country:'        => (string) $receipt->payer_country,
             'E-mail:'         => (string) $receipt->payer_email,
         ];
+    }
+
+    /**
+     * Labelled payer lines; returns the y coordinate below the block.
+     *
+     * @param array<string, string> $rows label => value
+     */
+    private static function payer(PdfDocument $pdf, array $rows, float $y): float
+    {
+        $labelX = 32.0;
+        $valueX = 65.0;
+        $width  = self::RIGHT - $valueX - 2.0;
 
         foreach ($rows as $label => $value) {
             $pdf->setFont('Courier', 'B', self::PT);

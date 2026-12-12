@@ -23,6 +23,7 @@ final class Acl
         'member.reactivate' => 'jsm.member.manage',
         'members.export'    => 'jsm.export',
         'reports.export'    => 'jsm.export',
+        'donations.export'  => 'jsm.export',
         'subscription.suspend'     => 'jsm.subscription.manage',
         'subscription.resume'      => 'jsm.subscription.manage',
         'subscription.cancel'      => 'jsm.subscription.manage',

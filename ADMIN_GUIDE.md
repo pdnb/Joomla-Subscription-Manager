@@ -204,6 +204,28 @@ reference. A refund doesn't end the subscription; cancel it separately if access
 **Webhook Events** shows every notification received from providers, with its status (processed, ignored,
 rejected, failed) and number of deliveries. *Rejected* means the signature or timestamp check failed.
 
+## Donations
+
+Logged-in users can donate in USD through 2C2P and receive a numbered donation receipt.
+
+To switch donations on:
+
+1. In the 2C2P payment plugin, add `USD` to *Currencies* (for example `THB,USD`). Your 2C2P merchant account must
+   accept USD.
+2. In the component options, *Donations* tab, enable donations and set the smallest and largest amount, the amount
+   buttons, the text above the form and the receipt footer.
+3. Create a menu item of type *Donate*.
+
+The **Donations** view shows a warning naming the reason when nobody can donate. It lists every donation with donor,
+country, tax ID, amount, order status, payment method and receipt, filtered by date, status or a search over name,
+e-mail, tax ID, receipt number and order number. The line above the table totals the paid donations of the filtered
+list. *Export CSV* needs the *Export* permission.
+
+A donation is also an order of type *Donation*, so approving a slip, recording a refund or recording money received
+by hand works as for any order. Donation receipts are numbered in their own series (`D000001`), are issued even when
+membership receipts are switched off, and are listed under **Receipts** (filter *Series*). The logo and issuer lines
+are the ones of the *Receipts* options.
+
 ## Coupons
 
 **Coupons** (create, edit, publish and delete permissions) holds discount codes:
@@ -298,6 +320,9 @@ immediately; the result appears in *Recent runs*. If a routine says *Not schedul
 recent automatic charge attempts.
 
 ## Reports
+
+Revenue in these reports is membership revenue. Donations have their own card (number, donors, gross, refunded, net,
+average and totals by period) with two CSV exports. The payment, refund and order exports list everything.
 
 **Subscription Manager → Reports** (needs *View Reports*). Pick a period (*From* and *To* are whole days in
 the site time zone, both included, up to ten years) and group by day or month.

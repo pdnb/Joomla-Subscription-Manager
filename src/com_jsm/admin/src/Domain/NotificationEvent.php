@@ -33,6 +33,7 @@ enum NotificationEvent: string
     case PaymentFailed         = 'payment_failed';
     case AutoRenewStopped      = 'auto_renew_stopped';
     case Receipt               = 'receipt';
+    case DonationReceipt       = 'donation_receipt';
 
     private const COMMON = ['name', 'username', 'sitename', 'siteurl', 'link'];
 
@@ -72,6 +73,7 @@ enum NotificationEvent: string
             self::PaymentFailed         => ['plan', 'amount', 'reason', 'retry_date'],
             self::AutoRenewStopped      => ['plan', 'amount', 'reason', 'end_date'],
             self::Receipt               => ['receipt_number', 'plan', 'amount', 'description'],
+            self::DonationReceipt       => ['receipt_number', 'amount'],
         };
 
         return array_merge(self::COMMON, $specific);
