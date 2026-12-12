@@ -12,6 +12,7 @@ namespace Jsm\Component\Jsm\Site\View\Plan;
 use Jsm\Component\Jsm\Site\Model\PlanModel;
 use Jsm\Component\Jsm\Site\View\PageTitles;
 use Joomla\CMS\Application\SiteApplication;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
@@ -26,6 +27,9 @@ class HtmlView extends BaseHtmlView
     protected ?object $plan = null;
 
     protected ?Registry $params = null;
+
+    /** A guest may register: Joomla allows it, so the page offers "Register to subscribe". */
+    protected bool $canRegister = false;
 
     public function display($tpl = null): void
     {
@@ -45,6 +49,8 @@ class HtmlView extends BaseHtmlView
             throw new \Exception(Text::_('COM_JSM_ERROR_PLAN_NOT_FOUND'), 404);
         }
 
+        $identity          = $app->getIdentity();
+        $this->canRegister = ($identity === null || $identity->guest) && (int) ComponentHelper::getParams('com_users')->get('allowUserRegistration') === 1;
         $this->params = $app->getParams();
         $this->getDocument()->getWebAssetManager()->useStyle('com_jsm.site');
         $this->setDocumentTitle(PageTitles::apply($app, $this->params, 'plan', (string) $this->plan->title, ['id' => $id]));

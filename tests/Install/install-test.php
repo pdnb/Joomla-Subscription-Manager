@@ -263,6 +263,7 @@ check($hasTable('jsm_charge_attempts') && $hasTable('jsm_task_runs') && $hasInde
 check($hasTable('jsm_plan_usergroups') && $hasFk('fk_jsm_plan_usergroups_plan') && $hasIndex('jsm_plan_usergroups', 'idx_plan_group'), 'plan user group table present (1.8.0)');
 check($one("SELECT CONCAT(plugin, ':', state) FROM {$p}jsm_payment_methods WHERE plugin = 'twoctwop'") === 'twoctwop:0' && (int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'jsmpayment' AND element = 'twoctwop'") === 1, '2C2P plugin installed and enabled, its method seeded unpublished (1.7.0)');
 check($one("SELECT CONCAT(plugin, ':', state, ':', ordering) FROM {$p}jsm_payment_methods WHERE plugin = 'offline'") === 'offline:0:99', 'offline payment method seeded unpublished for staff grants (1.11.0)');
+check($hasColumn('jsm_members', 'signup_plan_id') && $hasColumn('jsm_members', 'signup_plan_at'), 'registration plan columns present on the member table (1.12.0)');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'task' AND element = 'jsm'") === 1, 'plg_task_jsm installed and enabled (1.5.0)');
 check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm' AND language = '' AND subject LIKE 'COM\\_JSM\\_MAIL\\_%' AND params LIKE '%\"tags\"%'") === 16, '16 JSM mail templates registered with their tags', (string) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm'"));
 
@@ -495,6 +496,8 @@ $db->query("DROP TABLE {$p}jsm_download_logs, {$p}jsm_downloads");
 // ... and from 1.4.0 (before renewals and the notification queue).
 $db->query("DROP TABLE {$p}jsm_charge_attempts, {$p}jsm_task_runs");
 $db->query("ALTER TABLE {$p}jsm_notifications DROP INDEX idx_related, DROP COLUMN locked_until, DROP COLUMN modified");
+// ... and from 1.11.0 (before the plan chosen on the registration form).
+$db->query("ALTER TABLE {$p}jsm_members DROP COLUMN signup_plan_at, DROP COLUMN signup_plan_id");
 [$code, $out] = joomlaCli($php, $site, 'extension:install --path=' . escapeshellarg($zip));
 check($code === 0, 'reinstall succeeds', $code === 0 ? '' : $out);
 check($schema() === $version, 'schema version ' . $version, (string) $schema());
@@ -506,6 +509,7 @@ check($one("SELECT COUNT(*) FROM {$p}jsm_payment_methods WHERE plugin = 'offline
 check($hasTable('jsm_downloads') && $hasTable('jsm_download_logs'), 'download tables created on retained 1.3.0 tables');
 check($hasTable('jsm_charge_attempts') && $hasTable('jsm_task_runs') && $hasFk('fk_jsm_charge_attempts_subscription') && $jsmTables() === 25, 'renewal tables created on retained 1.4.0 tables');
 check($hasColumn('jsm_notifications', 'locked_until') && $hasColumn('jsm_notifications', 'modified') && $hasIndex('jsm_notifications', 'idx_related'), 'postflight repaired the 1.5.0 notification columns on retained 1.4.0 tables');
+check($hasColumn('jsm_members', 'signup_plan_id') && $hasColumn('jsm_members', 'signup_plan_at'), 'postflight repaired the 1.12.0 registration plan columns on retained 1.11.0 tables');
 check((int) $one("SELECT COUNT(*) FROM {$p}mail_templates WHERE extension = 'com_jsm' AND language = ''") === 16, 'mail templates registered again after reinstall');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'task' AND element = 'jsm'") === 1, 'task plugin enabled again after reinstall');
 check((int) $one("SELECT enabled FROM {$p}extensions WHERE type = 'plugin' AND folder = 'content' AND element = 'jsm'") === 1, 'content plugin enabled again after reinstall');

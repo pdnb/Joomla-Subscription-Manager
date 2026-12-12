@@ -1,4 +1,4 @@
-# Database Schema (v1.11.0)
+# Database Schema (v1.12.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -31,6 +31,13 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 | 23 | `#__jsm_plan_usergroups` | Joomla user groups granted by a plan (1.8.0). A member is kept in the union of the groups of their entitled plans; only groups mapped to some plan are ever removed | UNIQUE (plan, group); FK plan CASCADE; no FK to `#__usergroups` (core table, stale ids ignored) |
 | 24 | `#__jsm_receipts` | Numbered payment receipts (1.10.0): `receipt_number` (printed, e.g. `001085`), numeric `seq`, `payment_id` (NULL for some imported J3 receipts), order, user, `issued_on` (date in the site time zone), `source` (`jsm`, `j3` = from com_membership), a frozen snapshot of what was printed (payer name, affiliation, e-mail, country, description, amount, currency), `emailed_at` | UNIQUE receipt_number, seq, payment_id; FK order, payment RESTRICT; indexes user, order, issued_on |
 | 25 | `#__jsm_sequences` | Named counters (1.10.0). The `receipt` row holds the last receipt number handed out and is locked `FOR UPDATE` inside the payment transaction | PK name |
+
+### 1.12.0 additions (registration plan)
+
+* `#__jsm_members.signup_plan_id` (`int unsigned NULL`) and `signup_plan_at` (`datetime NULL`, UTC): the plan a visitor
+  picked on the Joomla registration form. It is cleared when used at the first login, and ignored (and cleared)
+  once it is older than 30 days. No foreign key: a plan deleted since then is simply not offered. Audit action
+  `member.signup_plan` (actor: the new user). `script.php` repairs both columns on retained tables.
 
 ### 1.11.0 additions
 
@@ -121,6 +128,7 @@ ranges on `paid_at`. Amounts are summed as integers in minor units, never as flo
 | 1.9.0 | `1.9.0.sql` | `#__jsm_plans` and `#__jsm_order_items` gain `fixed_end_month` / `fixed_end_day` (fixed expiry date) |
 | 1.10.0 | `1.10.0.sql` | `#__jsm_sequences` (seeded with the `receipt` counter at 0), `#__jsm_receipts` with FKs to orders and payments (RESTRICT) |
 | 1.11.0 | `1.11.0.sql` | Seeds the unpublished `offline` row in `#__jsm_payment_methods` (payments recorded by staff). No schema change |
+| 1.12.0 | `1.12.0.sql` | `#__jsm_members` gains `signup_plan_id` / `signup_plan_at` (plan chosen on the registration form) |
 
 Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
 idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables; new

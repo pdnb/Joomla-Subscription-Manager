@@ -91,6 +91,8 @@ CREATE TABLE IF NOT EXISTS `#__jsm_members` (
   `suspended_at` datetime DEFAULT NULL,
   `suspended_by` int unsigned DEFAULT NULL,
   `suspend_reason` varchar(500) DEFAULT NULL,
+  `signup_plan_id` int unsigned DEFAULT NULL COMMENT 'Plan chosen on the registration form; used once',
+  `signup_plan_at` datetime DEFAULT NULL COMMENT 'When it was chosen (UTC); expires after 30 days',
   `created` datetime NOT NULL,
   `modified` datetime NOT NULL,
   PRIMARY KEY (`id`),
