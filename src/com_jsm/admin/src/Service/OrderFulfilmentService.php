@@ -142,6 +142,12 @@ final class OrderFulfilmentService
 
     private function fulfilLocked(object $order, ?int $paymentId, \DateTimeImmutable $paidAt, string $actorType, ?int $actorId): void
     {
+        if ($order->order_type === OrderType::Donation->value) {
+            $this->fulfilDonation($order, $paymentId ?? throw new StateConflictException('COM_JSM_ERROR_PAYMENT_NOT_VERIFIED'), $paidAt, $actorType, $actorId);
+
+            return;
+        }
+
         $item   = $this->orders->item((int) $order->id);
         $planId = (int) $item->plan_id;
         $plan = $this->db->setQuery(
@@ -173,6 +179,29 @@ final class OrderFulfilmentService
         }
     }
 
+    /** A donation buys nothing: the order is marked paid, the payment noted on the donation and the receipt issued. */
+    private function fulfilDonation(object $order, int $paymentId, \DateTimeImmutable $paidAt, string $actorType, ?int $actorId): void
+    {
+        $this->orders->markPaid($order, $paidAt);
+
+        $orderId = (int) $order->id;
+        $this->db->setQuery(
+            $this->db->createQuery()->update($this->db->quoteName('#__jsm_donations'))
+                ->set($this->db->quoteName('payment_id') . ' = :pid')
+                ->where($this->db->quoteName('order_id') . ' = :oid')
+                ->bind(':pid', $paymentId, ParameterType::INTEGER)
+                ->bind(':oid', $orderId, ParameterType::INTEGER)
+        )->execute();
+
+        $this->audit->record('order.paid', 'order', $orderId, $actorType, $actorId, ['status' => $order->status], [
+            'status'     => OrderStatus::Paid->value,
+            'payment_id' => $paymentId,
+            'total'      => (string) $order->total,
+            'currency'   => (string) $order->currency,
+        ]);
+        $this->receipts?->issueForPayment($paymentId, $paidAt);
+    }
+
     /** Audits a payment that cannot be applied (committed with the transaction) and returns the outcome. */
     private function reject(string $outcome, object $order, object $payment, string $actorType, ?int $actorId, string $detail): string
     {
@@ -185,13 +214,22 @@ final class OrderFulfilmentService
         return $outcome;
     }
 
+    /** Whether this payment is the one that already fulfilled its order (a subscription change or a donation). */
     private function paidBy(int $paymentId): bool
     {
-        return (int) $this->db->setQuery(
-            $this->db->createQuery()->select('COUNT(*)')->from($this->db->quoteName('#__jsm_subscription_history'))
-                ->where($this->db->quoteName('payment_id') . ' = :pid')
-                ->bind(':pid', $paymentId, ParameterType::INTEGER)
-        )->loadResult() > 0;
+        foreach (['#__jsm_subscription_history', '#__jsm_donations'] as $table) {
+            $count = (int) $this->db->setQuery(
+                $this->db->createQuery()->select('COUNT(*)')->from($this->db->quoteName($table))
+                    ->where($this->db->quoteName('payment_id') . ' = :pid')
+                    ->bind(':pid', $paymentId, ParameterType::INTEGER)
+            )->loadResult();
+
+            if ($count > 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function payment(int $paymentId): ?object

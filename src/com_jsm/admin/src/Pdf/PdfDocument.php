@@ -119,13 +119,29 @@ final class PdfDocument
         $this->lineWidth = $width;
     }
 
+    /** Whether every character of the text can be printed, i.e. none of it would come out as "?". */
+    public static function isPrintable(string $utf8): bool
+    {
+        if (!preg_match('//u', $utf8)) {
+            return false;
+        }
+
+        foreach (preg_split('//u', $utf8, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $ch) {
+            if ($ch !== '?' && self::encode($ch) === '?') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /** Width of the UTF-8 string in mm using the current font and size. */
     public function stringWidth(string $utf8): float
     {
         $widths = FontMetrics::widths($this->baseFont);
         $sum    = 0;
 
-        foreach (str_split($this->encode($utf8)) as $ch) {
+        foreach (str_split(self::encode($utf8)) as $ch) {
             $sum += $widths[\ord($ch)];
         }
 
@@ -143,7 +159,7 @@ final class PdfDocument
             $this->n($this->fontSize),
             $this->n($x * self::K),
             $this->n((self::PAGE_HEIGHT - $y) * self::K),
-            $this->escape($this->encode($s)),
+            $this->escape(self::encode($s)),
         ));
     }
 
@@ -390,8 +406,8 @@ final class PdfDocument
         $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
         $objects[2] = sprintf('<< /Type /Pages /Kids [%s] /Count %d >>', implode(' ', $kids), \count($kids));
         $objects[3] = '<< /Producer (JSM)'
-            . ($this->title !== '' ? ' /Title (' . $this->escape($this->encode($this->title)) . ')' : '')
-            . ($this->author !== '' ? ' /Author (' . $this->escape($this->encode($this->author)) . ')' : '')
+            . ($this->title !== '' ? ' /Title (' . $this->escape(self::encode($this->title)) . ')' : '')
+            . ($this->author !== '' ? ' /Author (' . $this->escape(self::encode($this->author)) . ')' : '')
             . ' >>';
         ksort($objects);
 
@@ -458,7 +474,7 @@ final class PdfDocument
     }
 
     /** UTF-8 to Windows-1252 bytes; unrepresentable characters become "?", control chars a space. */
-    private function encode(string $utf8): string
+    private static function encode(string $utf8): string
     {
         if (!preg_match('//u', $utf8)) {
             $utf8 = mb_convert_encoding($utf8, 'UTF-8', 'UTF-8');

@@ -23,6 +23,9 @@ use Joomla\Database\DatabaseInterface;
  * amount paid, refunds are the refunded part of those same payments, net = gross - refunds. Currencies are never
  * added together. Periods are calendar days or months in the site time zone; the range is inclusive of both
  * dates the administrator picked.
+ *
+ * That revenue is membership revenue: donations are not in it (nor in the refund and payment-status figures) and
+ * have totals and exports of their own. The raw ledger exports (payments, refunds, orders) list everything.
  */
 final class ReportService
 {
@@ -39,6 +42,8 @@ final class ReportService
         'refunds'       => 'refunds',
         'orders'        => 'orders',
         'subscriptions' => 'subscriptions',
+        'donations'     => 'donations',
+        'donations-by-period' => 'donations-by-period',
     ];
 
     private const PAGE = 1000;
@@ -103,6 +108,53 @@ final class ReportService
      */
     public function revenueByPeriod(DateRange $range, \DateTimeZone $zone, string $granularity): array
     {
+        return $this->byPeriod(
+            'SELECT p.paid_at, p.currency, p.amount, p.refunded_amount FROM #__jsm_payments p WHERE ' . $this->paidIn($range),
+            $range,
+            $zone,
+            $granularity
+        );
+    }
+
+    /**
+     * Donations paid in the range. Gross, refunds and net follow the revenue definition above; the average is per
+     * donation, before refunds.
+     *
+     * @return array{currency: string, count: int, donors: int, gross: string, refunded: string, net: string, average: string}
+     */
+    public function donationTotals(DateRange $range): array
+    {
+        $row = $this->db->setQuery(
+            'SELECT COUNT(*) AS n, COUNT(DISTINCT dn.user_id) AS donors, COALESCE(SUM(p.amount), 0) AS gross,'
+            . ' COALESCE(SUM(p.refunded_amount), 0) AS refunded'
+            . ' FROM #__jsm_donations dn JOIN #__jsm_payments p ON p.id = dn.payment_id WHERE ' . $this->paid($range)
+        )->loadObject();
+        $count = (int) $row->n;
+        $money = self::money($row);
+
+        return ['currency' => DonationService::CURRENCY, 'count' => $count, 'donors' => (int) $row->donors] + $money
+            + ['average' => self::decimal($count === 0 ? 0 : (int) round(self::minor($money['gross']) / $count))];
+    }
+
+    /** @return list<array{period: string, currency: string, payments: int, gross: string, refunded: string, net: string}> */
+    public function donationsByPeriod(DateRange $range, \DateTimeZone $zone, string $granularity): array
+    {
+        return $this->byPeriod(
+            'SELECT p.paid_at, p.currency, p.amount, p.refunded_amount FROM #__jsm_donations dn'
+            . ' JOIN #__jsm_payments p ON p.id = dn.payment_id WHERE ' . $this->paid($range),
+            $range,
+            $zone,
+            $granularity
+        );
+    }
+
+    /**
+     * Sums rows of (paid_at, currency, amount, refunded_amount) per period.
+     *
+     * @return list<array{period: string, currency: string, payments: int, gross: string, refunded: string, net: string}>
+     */
+    private function byPeriod(string $sql, DateRange $range, \DateTimeZone $zone, string $granularity): array
+    {
         if (!\in_array($granularity, self::GRANULARITIES, true)) {
             throw new ValidationException(['granularity' => 'COM_JSM_ERROR_REPORT_GRANULARITY']);
         }
@@ -117,9 +169,7 @@ final class ReportService
         /** @var array<string, array<string, array{int, int, int}>> $buckets currency => period => [payments, gross, refunded] (minor units) */
         $buckets = [];
         $utc     = new \DateTimeZone('UTC');
-        $rows    = $this->db->setQuery(
-            'SELECT p.paid_at, p.currency, p.amount, p.refunded_amount FROM #__jsm_payments p WHERE ' . $this->paidIn($range)
-        )->loadRowList();
+        $rows    = $this->db->setQuery($sql)->loadRowList();
 
         foreach ($rows as [$paidAt, $currency, $amount, $refunded]) {
             $period = (new \DateTimeImmutable((string) $paidAt, $utc))->setTimezone($zone)->format($format);
@@ -191,7 +241,7 @@ final class ReportService
     {
         $rows = $this->db->setQuery(
             "SELECT t.currency, COUNT(*) AS refunds, SUM(t.amount) AS amount FROM #__jsm_transactions t WHERE t.type = 'refund' AND t.status = 'succeeded'"
-            . ' AND ' . $this->between('t.created', $range) . ' GROUP BY t.currency ORDER BY t.currency'
+            . ' AND ' . $this->between('t.created', $range) . ' AND ' . self::notDonation('t.order_id') . ' GROUP BY t.currency ORDER BY t.currency'
         )->loadObjectList();
 
         return array_map(static fn (object $r): array => ['currency' => (string) $r->currency, 'refunds' => (int) $r->refunds, 'amount' => self::decimal(self::minor((string) $r->amount))], $rows);
@@ -208,7 +258,7 @@ final class ReportService
     {
         $rows = $this->db->setQuery(
             'SELECT p.status, p.currency, COUNT(*) AS payments, SUM(p.amount) AS amount FROM #__jsm_payments p WHERE '
-            . $this->between('p.created', $range) . ' GROUP BY p.status, p.currency ORDER BY p.status, p.currency'
+            . $this->between('p.created', $range) . ' AND ' . self::notDonation('p.order_id') . ' GROUP BY p.status, p.currency ORDER BY p.status, p.currency'
         )->loadObjectList();
 
         return array_map(static fn (object $r): array => ['status' => (string) $r->status, 'currency' => (string) $r->currency, 'payments' => (int) $r->payments, 'amount' => self::decimal(self::minor((string) $r->amount))], $rows);
@@ -383,6 +433,30 @@ final class ReportService
                 );
 
                 return;
+
+            case 'donations':
+                // Paid donations, one row each, dated by the payment.
+                yield ['receipt_number', 'paid_at_utc', 'status', 'amount', 'refunded', 'currency', 'donor_name', 'email', 'country', 'tax_id', 'address', 'order_number', 'payment_number', 'provider', 'user_id', 'username'];
+
+                yield from $this->paged(
+                    'SELECT dn.id, r.receipt_number, p.paid_at, p.status, p.amount, p.refunded_amount, p.currency, dn.donor_name, u.email,'
+                    . ' dn.donor_country, dn.tax_id, dn.address, o.order_number, p.payment_number, p.provider, dn.user_id, u.username'
+                    . ' FROM #__jsm_donations dn JOIN #__jsm_payments p ON p.id = dn.payment_id JOIN #__jsm_orders o ON o.id = dn.order_id'
+                    . ' LEFT JOIN #__jsm_receipts r ON r.payment_id = p.id LEFT JOIN #__users u ON u.id = dn.user_id'
+                    . ' WHERE ' . $this->paid($range),
+                    'dn.id'
+                );
+
+                return;
+
+            case 'donations-by-period':
+                yield ['period', 'currency', 'donations', 'gross', 'refunded', 'net'];
+
+                foreach ($this->donationsByPeriod($range, $zone, $granularity) as $r) {
+                    yield array_values($r);
+                }
+
+                return;
         }
 
         throw new ValidationException(['type' => 'COM_JSM_ERROR_REPORT_TYPE']);
@@ -414,9 +488,21 @@ final class ReportService
         } while (\count($rows) === self::PAGE);
     }
 
+    /** Membership payments paid in the range (alias p). */
     private function paidIn(DateRange $range): string
     {
+        return $this->paid($range) . ' AND ' . self::notDonation('p.order_id');
+    }
+
+    /** Any payment paid in the range (alias p). */
+    private function paid(DateRange $range): string
+    {
         return 'p.status IN (' . implode(',', array_map([$this->db, 'quote'], self::paidStatuses())) . ') AND ' . $this->between('p.paid_at', $range);
+    }
+
+    private static function notDonation(string $orderId): string
+    {
+        return 'NOT EXISTS (SELECT 1 FROM #__jsm_donations nd WHERE nd.order_id = ' . $orderId . ')';
     }
 
     private function between(string $column, DateRange $range): string

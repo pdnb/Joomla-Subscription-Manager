@@ -45,6 +45,10 @@ each plan's **Access** level and, on multilingual sites, its **Language**; a pla
 returns 404, exactly like a missing one. Plan pages may be served from Joomla's page cache for guests;
 member pages never are.
 
+Donations: a menu item of type *Donate* (component JSM) shows the donation form to logged-in users. It works once
+donations are enabled in the component options (*Donations* tab) and an allowed payment method accepts USD: add `USD`
+to the *Currencies* setting of the 2C2P plugin, whose default is `THB`.
+
 ## Timezone
 
 Every timestamp is stored in UTC. JSM displays dates, and works out calendar periods such as "this month",
@@ -99,6 +103,9 @@ links** in the JSM options. **Subscriptions → Run Maintenance** is still avail
 lifecycle and renewal-order issuing at once.
 
 ## E-mail templates
+
+*JSM: Donation receipt* is sent with the donation receipt PDF; its tags are `{RECEIPT_NUMBER}`, `{AMOUNT}`, `{NAME}`,
+`{USERNAME}`, `{SITENAME}`, `{SITEURL}` and `{LINK}`.
 
 JSM registers 15 templates in **System → Mail Templates** (filter *Component: JSM*). Subject and body are
 language strings by default (English and Thai shipped); edit them per language there. Each template lists its

@@ -15,6 +15,7 @@ use Jsm\Component\Jsm\Administrator\Domain\DateRange;
 use Jsm\Component\Jsm\Administrator\Domain\Money;
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
 use Jsm\Component\Jsm\Administrator\Domain\OrderStatus;
+use Jsm\Component\Jsm\Administrator\Domain\OrderType;
 use Jsm\Component\Jsm\Administrator\Domain\PaymentStatus;
 use Jsm\Component\Jsm\Administrator\Domain\StateConflictException;
 use Jsm\Component\Jsm\Administrator\Domain\ValidationException;
@@ -63,6 +64,7 @@ final class PaymentService
     /**
      * @param GatewayRegistry|\Closure(): GatewayRegistry $registrySource
      * @param SlipStorage|\Closure(): SlipStorage         $storageSource
+     * @param list<string>|(\Closure(): list<string>)     $donationMethods plugins a donation may be paid with
      */
     public function __construct(
         private readonly DatabaseInterface $db,
@@ -75,7 +77,8 @@ final class PaymentService
         private readonly SlipStorage|\Closure $storageSource,
         private readonly string $numberPrefix = 'JSM',
         private readonly ?NotificationService $notifications = null,
-        private readonly ?SubscriptionService $subscriptions = null
+        private readonly ?SubscriptionService $subscriptions = null,
+        private readonly array|\Closure $donationMethods = []
     ) {
     }
 
@@ -127,9 +130,16 @@ final class PaymentService
     /** @return list<object> methods the payer may choose for this order (published, configured, currency accepted) */
     public function availableMethods(object $order): array
     {
+        $allowed = null;
+
+        if (($order->order_type ?? null) === OrderType::Donation->value) {
+            $allowed = $this->donationMethods instanceof \Closure ? ($this->donationMethods)() : $this->donationMethods;
+        }
+
         return array_values(array_filter(
             $this->methods(),
             fn (object $m): bool => $m->usable
+                && ($allowed === null || \in_array($m->plugin, $allowed, true))
                 && ($this->registry()->get((string) $m->plugin)?->capabilities()->acceptsCurrency((string) $order->currency) ?? false)
         ));
     }
@@ -845,7 +855,10 @@ final class PaymentService
 
     public function context(object $payment, object $order, ?string $returnUrl = null, ?string $cancelUrl = null, ?string $email = null): PaymentContext
     {
-        $item = $this->orders->item((int) $order->id);
+        // What the provider shows the payer.
+        $description = $order->order_type === OrderType::Donation->value
+            ? 'Donation'
+            : (string) $this->orders->item((int) $order->id)->plan_title;
 
         return new PaymentContext(
             (int) $payment->id,
@@ -853,7 +866,7 @@ final class PaymentService
             (string) $payment->idempotency_key,
             Money::of((string) $payment->amount, (string) $payment->currency),
             (string) $order->order_number,
-            mb_substr((string) $item->plan_title, 0, 200) ?: (string) $order->order_number,
+            mb_substr($description, 0, 200) ?: (string) $order->order_number,
             $this->clock->now(),
             min($this->clock->now()->modify('+24 hours'), $this->orderDeadline($order) ?? $this->clock->now()->modify('+24 hours')),
             $payment->provider_reference !== null ? (string) $payment->provider_reference : null,

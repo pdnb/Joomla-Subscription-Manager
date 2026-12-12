@@ -12,6 +12,16 @@ The integration tests create and drop the MySQL database named in `JSM_TEST_DB_N
 For safety, that name **must end in `_test`**. The tests load the real `install.mysql.utf8.sql` and use a
 minimal `jt_users`, `jt_categories` (nested set), `jt_content`, `jt_menu`, `jt_modules` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
 
+## 1.13.0 coverage (donations)
+
+* `tests/Unit/DonationDomainTest.php`: Thai tax ID check digit, printable text, countries, limits, options, receipt layout.
+* `tests/Integration/DonationTest.php`: form values to receipt through the 2C2P adapter with scripted answers
+  (nothing is sent to 2C2P), receipt series, server-side validation, offered methods, ownership, closing and expiry,
+  reports and the admin list.
+* `tests/Install/install-test.php` and `tests/Live/acl-test.php` carry donation checks that have **not been run yet**.
+
+Another checkout can keep its own test database: set `JSM_TEST_DB_NAME` (it must end in `_test`).
+
 ## 1.11.0 coverage (grant a membership by hand)
 
 | Area | Tests |

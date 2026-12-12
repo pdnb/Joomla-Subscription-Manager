@@ -134,7 +134,8 @@ final class NotificationService
         }
 
         return $this->queueForUser($event, (int) $payment->user_id, $dedupeKey, 'payment', $paymentId, [
-            'plan'           => Fmt::text((string) $payment->plan_title),
+            // Only a donation's order has no line.
+            'plan'           => Fmt::text((string) ($payment->plan_title ?? 'Donation')),
             'payment_number' => (string) $payment->payment_number,
             'amount'         => Fmt::money((string) $payment->amount, (string) $payment->currency),
             'link'           => $this->link('index.php?option=com_jsm&view=payment&id=' . $paymentId),
@@ -156,7 +157,9 @@ final class NotificationService
             return false;
         }
 
-        return $this->queueForUser(NotificationEvent::Receipt, (int) $receipt->user_id, $dedupeKey, 'receipt', $receiptId, [
+        $event = $receipt->series === ReceiptService::SERIES_DONATION ? NotificationEvent::DonationReceipt : NotificationEvent::Receipt;
+
+        return $this->queueForUser($event, (int) $receipt->user_id, $dedupeKey, 'receipt', $receiptId, [
             'receipt_number' => (string) $receipt->receipt_number,
             'plan'           => Fmt::text((string) $receipt->plan_title),
             'amount'         => Fmt::money((string) $receipt->amount, (string) $receipt->currency),
@@ -440,7 +443,7 @@ final class NotificationService
         ];
         $this->db->updateObject('#__jsm_notifications', $update, 'id', true);
 
-        if ($outcome === self::SENT && $row->event === NotificationEvent::Receipt->value && $row->related_type === 'receipt') {
+        if ($outcome === self::SENT && self::isReceipt($row)) {
             $emailed = (object) ['id' => (int) $row->related_id, 'emailed_at' => $now->format(DateRange::DB_FORMAT)];
             $this->db->updateObject('#__jsm_receipts', $emailed, 'id');
         }
@@ -448,10 +451,17 @@ final class NotificationService
         return $outcome;
     }
 
+    /** A receipt e-mail of either series: it carries the PDF and marks the receipt as sent. */
+    private static function isReceipt(object $row): bool
+    {
+        return $row->related_type === 'receipt'
+            && \in_array($row->event, [NotificationEvent::Receipt->value, NotificationEvent::DonationReceipt->value], true);
+    }
+
     /** @return array<string, string> file name => bytes (the receipt PDF for receipt e-mails) */
     private function attachmentsFor(object $row): array
     {
-        if ($row->event !== NotificationEvent::Receipt->value || $row->related_type !== 'receipt') {
+        if (!self::isReceipt($row)) {
             return [];
         }
 

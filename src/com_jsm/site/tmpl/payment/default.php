@@ -29,7 +29,7 @@ $form = Route::_('index.php?option=com_jsm');
     <p class="fs-4 fw-bold"><?php echo JsmHtml::money((string) $p->amount, (string) $p->currency); ?></p>
 
     <?php if ($p->status === 'pending_verification') : ?>
-        <div class="alert alert-info" role="status"><?php echo Text::_('COM_JSM_PAYMENT_UNDER_REVIEW'); ?></div>
+        <div class="alert alert-info" role="status"><?php echo Text::_($this->order->order_type === 'donation' ? 'COM_JSM_DONATION_UNDER_REVIEW' : 'COM_JSM_PAYMENT_UNDER_REVIEW'); ?></div>
     <?php elseif ($p->status === 'succeeded' || $p->status === 'partially_refunded') : ?>
         <div class="alert alert-success" role="status"><?php echo Text::_('COM_JSM_PAYMENT_DONE'); ?></div>
     <?php elseif ($p->status === 'rejected' || $p->status === 'failed') : ?>

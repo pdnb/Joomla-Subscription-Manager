@@ -15,4 +15,6 @@ enum OrderType: string
     case Renewal   = 'renewal';
     case Upgrade   = 'upgrade';
     case Downgrade = 'downgrade';
+    /** A gift without a plan: no order line, no subscription; its details are in #__jsm_donations. */
+    case Donation  = 'donation';
 }

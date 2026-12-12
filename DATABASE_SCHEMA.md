@@ -1,4 +1,4 @@
-# Database Schema (v1.12.0)
+# Database Schema (v1.13.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -10,7 +10,7 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 | 2 | `#__jsm_plan_features` | Feature bullet list per plan | FK plan CASCADE |
 | 3 | `#__jsm_plan_access` | Which plans grant which resource (article, category, download, menu, module) | UNIQUE (plan, type, resource); FK plan CASCADE |
 | 4 | `#__jsm_members` | Billing and profile extras, 1:1 with `#__users` | UNIQUE user_id (no FK to `#__users`, by design) |
-| 5 | `#__jsm_orders` | Orders: new, renewal, upgrade, downgrade | UNIQUE order_number; FK member, subscription, coupon, method RESTRICT |
+| 5 | `#__jsm_orders` | Orders: new, renewal, upgrade, downgrade, donation (1.13.0; `member_id` is NULL and there is no order item) | UNIQUE order_number; FK member, subscription, coupon, method RESTRICT |
 | 6 | `#__jsm_order_items` | **Price and plan snapshot** at order time | FK order, plan RESTRICT |
 | 7 | `#__jsm_subscriptions` | Subscription state. `status` and `auto_renew_status` are separate columns. `version` is used for optimistic locking. `pending_plan_id` (1.2.0) holds a scheduled downgrade. | FK member, plan, pending plan RESTRICT |
 | 8 | `#__jsm_subscription_history` | Every state change, with actor and reason | UNIQUE (payment_id, action) blocks duplicate activation from one payment |
@@ -29,8 +29,16 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 | 21 | `#__jsm_charge_attempts` | Automatic renewal charges (1.5.0): subscription, period end, attempt number, order, payment, provider, idempotency key, status, retryable, error code, provider reference and reduced response | UNIQUE (subscription, period_end, attempt_no), UNIQUE idempotency_key; FK subscription, order, payment RESTRICT |
 | 22 | `#__jsm_task_runs` | Scheduled routine history (1.5.0): routine, trigger (`scheduler`, `cli`, `admin`), status (`running`, `ok`, `failed`, `skipped`), summary counts (JSON), error, start and finish; pruned after 90 days | `idx_routine_started` |
 | 23 | `#__jsm_plan_usergroups` | Joomla user groups granted by a plan (1.8.0). A member is kept in the union of the groups of their entitled plans; only groups mapped to some plan are ever removed | UNIQUE (plan, group); FK plan CASCADE; no FK to `#__usergroups` (core table, stale ids ignored) |
-| 24 | `#__jsm_receipts` | Numbered payment receipts (1.10.0): `receipt_number` (printed, e.g. `001085`), numeric `seq`, `payment_id` (NULL for some imported J3 receipts), order, user, `issued_on` (date in the site time zone), `source` (`jsm`, `j3` = from com_membership), a frozen snapshot of what was printed (payer name, affiliation, e-mail, country, description, amount, currency), `emailed_at` | UNIQUE receipt_number, seq, payment_id; FK order, payment RESTRICT; indexes user, order, issued_on |
-| 25 | `#__jsm_sequences` | Named counters (1.10.0). The `receipt` row holds the last receipt number handed out and is locked `FOR UPDATE` inside the payment transaction | PK name |
+| 24 | `#__jsm_receipts` | Numbered payment receipts (1.10.0): `receipt_number` (printed, e.g. `001085`), numeric `seq`, `payment_id` (NULL for some imported J3 receipts), order, user, `issued_on` (date in the site time zone), `source` (`jsm`, `j3` = from com_membership), a frozen snapshot of what was printed (payer name, affiliation, e-mail, country, description, amount, currency), `emailed_at`; since 1.13.0 `series` (`membership`, `donation`) and, on donation receipts, `payer_tax_id` and `payer_address` | UNIQUE receipt_number, (series, seq), payment_id; FK order, payment RESTRICT; indexes user, order, issued_on |
+| 25 | `#__jsm_sequences` | Named counters (1.10.0). The `receipt` row holds the last receipt number handed out and is locked `FOR UPDATE` inside the payment transaction; `donation_receipt` (1.13.0) does the same for donation receipts | PK name |
+| 26 | `#__jsm_donations` | One row per donation order (1.13.0): donor `user_id`, `payment_id` (NULL until paid), and what the donor typed: `donor_name`, `donor_country` (ISO alpha-2), `tax_id` (Thai donors only), `address`, `amount`, `currency` | UNIQUE order_id, payment_id; FK order, payment RESTRICT; indexes user, created |
+
+### 1.13.0 additions
+
+* `#__jsm_donations` (above); 30 foreign keys in total.
+* `#__jsm_receipts`: `series`, `payer_tax_id`, `payer_address`; the UNIQUE key on `seq` alone is replaced by one on
+  (`series`, `seq`), so each series counts on its own.
+* `#__jsm_orders.member_id` accepts NULL: a donor need not be a member.
 
 ### 1.12.0 additions (registration plan)
 
@@ -129,6 +137,7 @@ ranges on `paid_at`. Amounts are summed as integers in minor units, never as flo
 | 1.10.0 | `1.10.0.sql` | `#__jsm_sequences` (seeded with the `receipt` counter at 0), `#__jsm_receipts` with FKs to orders and payments (RESTRICT) |
 | 1.11.0 | `1.11.0.sql` | Seeds the unpublished `offline` row in `#__jsm_payment_methods` (payments recorded by staff). No schema change |
 | 1.12.0 | `1.12.0.sql` | `#__jsm_members` gains `signup_plan_id` / `signup_plan_at` (plan chosen on the registration form) |
+| 1.13.0 | `1.13.0.sql` | `#__jsm_donations`; receipt series and donor columns; nullable `#__jsm_orders.member_id`; `donation_receipt` counter |
 
 Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
 idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables; new

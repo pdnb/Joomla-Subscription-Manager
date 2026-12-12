@@ -104,6 +104,21 @@ return new class () implements InstallerScriptInterface {
         // added in 1.12.0 (plan chosen on the registration form)
         ['#__jsm_members', 'signup_plan_id', "ADD COLUMN `signup_plan_id` int unsigned DEFAULT NULL COMMENT 'Plan chosen on the registration form; used once' AFTER `suspend_reason`"],
         ['#__jsm_members', 'signup_plan_at', "ADD COLUMN `signup_plan_at` datetime DEFAULT NULL COMMENT 'When it was chosen (UTC); expires after 30 days' AFTER `signup_plan_id`"],
+        // added in 1.13.0 (the series column brings its own unique key, which replaces the one on seq alone)
+        [
+            '#__jsm_receipts',
+            'series',
+            "ADD COLUMN `series` varchar(16) NOT NULL DEFAULT 'membership' COMMENT 'membership|donation, each numbered on its own' AFTER `seq`,"
+            . ' ADD UNIQUE KEY `idx_series_seq` (`series`, `seq`),'
+            . ' DROP INDEX `idx_seq`',
+        ],
+        ['#__jsm_receipts', 'payer_tax_id', "ADD COLUMN `payer_tax_id` varchar(13) NOT NULL DEFAULT '' COMMENT 'Donation receipts only' AFTER `payer_country`"],
+        ['#__jsm_receipts', 'payer_address', "ADD COLUMN `payer_address` varchar(500) NOT NULL DEFAULT '' COMMENT 'Donation receipts only' AFTER `payer_tax_id`"],
+    ];
+
+    private const NULLABLE_REPAIRS = [
+        // [table, column, ALTER clause] — a column that must accept NULL: since 1.13.0 (donations have no member)
+        ['#__jsm_orders', 'member_id', "MODIFY `member_id` int unsigned DEFAULT NULL COMMENT 'NULL for donations'"],
     ];
 
     /**
@@ -127,6 +142,7 @@ return new class () implements InstallerScriptInterface {
         'payment_failed'          => ['plan', 'amount', 'reason', 'retry_date'],
         'auto_renew_stopped'      => ['plan', 'amount', 'reason', 'end_date'],
         'receipt'                 => ['receipt_number', 'plan', 'amount', 'description'],
+        'donation_receipt'        => ['receipt_number', 'amount'],
     ];
 
     private const COMMON_TAGS = ['name', 'username', 'sitename', 'siteurl', 'link'];
@@ -150,6 +166,16 @@ return new class () implements InstallerScriptInterface {
             )->loadResult();
 
             if (!$exists) {
+                $db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' ' . $alter)->execute();
+            }
+        }
+
+        foreach (self::NULLABLE_REPAIRS as [$table, $column, $alter]) {
+            $info = $db->setQuery(
+                'SHOW COLUMNS FROM ' . $db->quoteName($table) . ' WHERE ' . $db->quoteName('Field') . ' = ' . $db->quote($column)
+            )->loadObject();
+
+            if ($info !== null && $info->Null === 'NO') {
                 $db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' ' . $alter)->execute();
             }
         }

@@ -10,9 +10,12 @@ declare(strict_types=1);
 namespace Jsm\Component\Jsm\Administrator\Service;
 
 use Jsm\Component\Jsm\Administrator\Domain\Clock;
+use Jsm\Component\Jsm\Administrator\Domain\Countries;
 use Jsm\Component\Jsm\Administrator\Domain\DateRange;
 use Jsm\Component\Jsm\Administrator\Domain\Money;
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
+use Jsm\Component\Jsm\Administrator\Domain\OrderType;
+use Jsm\Component\Jsm\Administrator\Pdf\DonationReceiptLayout;
 use Jsm\Component\Jsm\Administrator\Pdf\ReceiptLayout;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
@@ -21,13 +24,17 @@ use Joomla\Database\ParameterType;
  * Numbered receipts for successful payments.
  *
  * A receipt freezes what was printed (payer details, description, amount), so later profile or plan edits never
- * change an issued receipt. Numbers come from the 'receipt' row of #__jsm_sequences, locked FOR UPDATE inside the
- * caller's transaction: concurrent payments get consecutive numbers and a rolled-back payment hands its number back.
- * Issuing is idempotent per payment (UNIQUE payment_id).
+ * change an issued receipt. Membership and donation receipts are two series, each numbered from its own row of
+ * #__jsm_sequences, locked FOR UPDATE inside the caller's transaction: concurrent payments get consecutive numbers and
+ * a rolled-back payment hands its number back. Issuing is idempotent per payment (UNIQUE payment_id).
  */
 final class ReceiptService
 {
-    public const SEQUENCE = 'receipt';
+    public const SEQUENCE          = 'receipt';
+    public const DONATION_SEQUENCE = 'donation_receipt';
+
+    public const SERIES_MEMBERSHIP = 'membership';
+    public const SERIES_DONATION   = 'donation';
 
     private const MAX_LOGO_BYTES = 4194304;
 
@@ -44,17 +51,14 @@ final class ReceiptService
     }
 
     /**
-     * Issues the receipt of a succeeded payment and queues the e-mail with the PDF. Does nothing (null) when receipts
-     * are off or the payment is for nothing; returns the existing receipt when this payment already has one.
+     * Issues the receipt of a succeeded payment and queues the e-mail with the PDF. Does nothing (null) when membership
+     * receipts are off or the payment is for nothing; returns the existing receipt when this payment already has one.
+     * Donation receipts are issued whether or not membership receipts are on: the donor gave a tax ID to get one.
      *
      * @return int|null receipt id
      */
     public function issueForPayment(int $paymentId, ?\DateTimeImmutable $at = null): ?int
     {
-        if (!$this->settings->receiptsEnabled) {
-            return null;
-        }
-
         return $this->tx->run(function () use ($paymentId, $at): ?int {
             $existing = $this->idForPayment($paymentId);
 
@@ -70,7 +74,16 @@ final class ReceiptService
 
             $order = $this->row('#__jsm_orders', (int) $payment->order_id) ?? throw new NotFoundException('COM_JSM_ERROR_ORDER_NOT_FOUND');
             $orderId = (int) $order->id;
-            $item  = $this->db->setQuery(
+
+            if ($order->order_type === OrderType::Donation->value) {
+                return $this->issueDonation($payment, $order, $at);
+            }
+
+            if (!$this->settings->receiptsEnabled) {
+                return null;
+            }
+
+            $item  =$this->db->setQuery(
                 $this->db->createQuery()->select('*')->from($this->db->quoteName('#__jsm_order_items'))
                     ->where($this->db->quoteName('order_id') . ' = :id')->bind(':id', $orderId, ParameterType::INTEGER)
                     ->order($this->db->quoteName('id'))
@@ -79,7 +92,7 @@ final class ReceiptService
             $userId       = (int) $order->user_id;
             $user         = $this->row('#__users', $userId);
 
-            [$seq, $number] = $this->nextNumber();
+            [$seq, $number] = $this->nextNumber(self::SEQUENCE, $this->settings->receiptStart);
 
             // Another request may have issued this payment's receipt while we waited for the counter lock.
             $existing = $this->idForPayment($paymentId);
@@ -92,6 +105,7 @@ final class ReceiptService
             $row = (object) [
                 'receipt_number'    => $number,
                 'seq'               => $seq,
+                'series'            => self::SERIES_MEMBERSHIP,
                 'payment_id'        => $paymentId,
                 'order_id'          => (int) $order->id,
                 'user_id'           => $userId,
@@ -107,19 +121,70 @@ final class ReceiptService
                 'emailed_at'        => null,
                 'created'           => $now->format(DateRange::DB_FORMAT),
             ];
-            $this->db->insertObject('#__jsm_receipts', $row, 'id');
-            $id = (int) $row->id;
-
-            $this->audit->record('receipt.issued', 'receipt', $id, AuditLogService::ACTOR_SYSTEM, null, null, [
-                'receipt_number' => $number,
-                'payment_id'     => $paymentId,
-                'amount'         => $row->amount,
-                'currency'       => $row->currency,
-            ]);
-            $this->notifications?->receiptEvent($id, 'receipt:' . $id);
-
-            return $id;
+            return $this->store($row);
         });
+    }
+
+    /** The donation receipt of a payment: it prints what the donor typed for this donation. Inside a transaction. */
+    private function issueDonation(object $payment, object $order, ?\DateTimeImmutable $at): int
+    {
+        $paymentId = (int) $payment->id;
+        $orderId   = (int) $order->id;
+        $donation  = $this->db->setQuery(
+            $this->db->createQuery()->select('*')->from($this->db->quoteName('#__jsm_donations'))
+                ->where($this->db->quoteName('order_id') . ' = :id')->bind(':id', $orderId, ParameterType::INTEGER)
+        )->loadObject() ?: throw new NotFoundException('COM_JSM_ERROR_ORDER_NOT_FOUND');
+        $user      = $this->row('#__users', (int) $order->user_id);
+
+        [$seq, $number] = $this->nextNumber(self::DONATION_SEQUENCE, $this->settings->donationReceiptStart);
+
+        // Another request may have issued this payment's receipt while we waited for the counter lock.
+        $existing = $this->idForPayment($paymentId);
+
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $now = $this->clock->now();
+
+        return $this->store((object) [
+            'receipt_number'    => $this->settings->donationReceiptPrefix . $number,
+            'seq'               => $seq,
+            'series'            => self::SERIES_DONATION,
+            'payment_id'        => $paymentId,
+            'order_id'          => $orderId,
+            'user_id'           => (int) $order->user_id,
+            'issued_on'         => ($at ?? $now)->setTimezone($this->siteZone)->format('Y-m-d'),
+            'source'            => 'jsm',
+            'payer_name'        => (string) $donation->donor_name,
+            'payer_affiliation' => '',
+            'payer_email'       => mb_substr((string) ($user->email ?? ''), 0, 255),
+            'payer_country'     => Countries::name((string) $donation->donor_country),
+            'payer_tax_id'      => (string) $donation->tax_id,
+            'payer_address'     => (string) $donation->address,
+            'description'       => 'Donation',
+            'amount'            => (string) $payment->amount,
+            'currency'          => (string) $payment->currency,
+            'emailed_at'        => null,
+            'created'           => $now->format(DateRange::DB_FORMAT),
+        ]);
+    }
+
+    /** Saves a new receipt, audits it and queues its e-mail. */
+    private function store(object $row): int
+    {
+        $this->db->insertObject('#__jsm_receipts', $row, 'id');
+        $id = (int) $row->id;
+
+        $this->audit->record('receipt.issued', 'receipt', $id, AuditLogService::ACTOR_SYSTEM, null, null, [
+            'receipt_number' => $row->receipt_number,
+            'payment_id'     => $row->payment_id,
+            'amount'         => $row->amount,
+            'currency'       => $row->currency,
+        ]);
+        $this->notifications?->receiptEvent($id, 'receipt:' . $id);
+
+        return $id;
     }
 
     /**
@@ -199,6 +264,10 @@ final class ReceiptService
     {
         $receipt = $this->get($id);
 
+        if ($receipt->series === self::SERIES_DONATION) {
+            return DonationReceiptLayout::render($receipt, $this->logoBytes(), $this->settings->receiptIssuer, $this->settings->donationReceiptFooter);
+        }
+
         return ReceiptLayout::render($receipt, $this->logoBytes(), $this->settings->receiptIssuer, $this->settings->receiptFooter);
     }
 
@@ -253,9 +322,9 @@ final class ReceiptService
      *
      * @return array{0: int, 1: string} [numeric value, printed number]
      */
-    private function nextNumber(): array
+    private function nextNumber(string $sequence, int $start): array
     {
-        $name = $this->db->quote(self::SEQUENCE);
+        $name = $this->db->quote($sequence);
         $read = 'SELECT ' . $this->db->quoteName('value') . ' FROM ' . $this->db->quoteName('#__jsm_sequences')
             . ' WHERE ' . $this->db->quoteName('name') . ' = ' . $name . ' FOR UPDATE';
         $last = $this->db->setQuery($read)->loadResult();
@@ -266,7 +335,7 @@ final class ReceiptService
             $last = $this->db->setQuery($read)->loadResult();
         }
 
-        $next = max((int) $last, $this->settings->receiptStart - 1) + 1;
+        $next = max((int) $last, $start - 1) + 1;
         $this->db->setQuery(
             'UPDATE ' . $this->db->quoteName('#__jsm_sequences') . ' SET ' . $this->db->quoteName('value') . ' = ' . $next
             . ' WHERE ' . $this->db->quoteName('name') . ' = ' . $name
@@ -286,7 +355,7 @@ final class ReceiptService
     }
 
     /** Value of a com_users user custom field (by field name); empty when the field or the value does not exist. */
-    private function fieldValue(int $userId, string $fieldName): string
+    public function fieldValue(int $userId, string $fieldName): string
     {
         if ($fieldName === '') {
             return '';

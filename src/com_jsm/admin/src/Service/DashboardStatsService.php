@@ -119,6 +119,9 @@ final class DashboardStatsService
             ])
             ->from($this->db->quoteName('#__jsm_payments'))
             ->whereIn($this->db->quoteName('status'), PaymentStatus::revenueValues(), ParameterType::STRING)
+            // Membership revenue only, as in the reports: donations are counted apart.
+            ->where('NOT EXISTS (SELECT 1 FROM ' . $this->db->quoteName('#__jsm_donations', 'd') . ' WHERE ' . $this->db->quoteName('d.order_id')
+                . ' = ' . $this->db->quoteName('#__jsm_payments.order_id') . ')')
             ->group($this->db->quoteName('currency'))
             ->order($this->db->quoteName('currency'));
 

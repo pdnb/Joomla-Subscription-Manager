@@ -88,15 +88,7 @@ final class OrderService
             'created'         => $now->format(DateRange::DB_FORMAT),
             'modified'        => $now->format(DateRange::DB_FORMAT),
         ];
-        $this->db->insertObject('#__jsm_orders', $order, 'id');
-        $orderId = (int) $order->id;
-
-        // Sequential, human-friendly number derived from the id (unique because the id is).
-        $updateOrders = (object) [
-            'id'           => $orderId,
-            'order_number' => $this->settings->orderPrefix . '-' . str_pad((string) $orderId, 6, '0', STR_PAD_LEFT),
-        ];
-        $this->db->updateObject('#__jsm_orders', $updateOrders, 'id');
+        $orderId = $this->insertNumbered($order);
 
         $item = (object) [
             'order_id'       => $orderId,
@@ -138,6 +130,58 @@ final class OrderService
         if ($type !== OrderType::Renewal && !$total->isZero() && ($header['announce'] ?? true)) {
             $this->notifications?->orderEvent(NotificationEvent::OrderCreated, $orderId, 'order_created:' . $orderId);
         }
+
+        return $orderId;
+    }
+
+    /**
+     * Creates the pending order of a donation: no member, no subscription and no order line. Must run inside a
+     * transaction. No "please pay" e-mail: the donor is sent to the payment page straight away.
+     */
+    public function createDonation(int $userId, Money $amount, ?string $ipAddress = null): int
+    {
+        if (!$this->tx->active()) {
+            throw new \LogicException('Orders are created inside a transaction');
+        }
+
+        $now     = $this->clock->now();
+        $orderId = $this->insertNumbered((object) [
+            'order_number'   => 'TMP-' . bin2hex(random_bytes(12)),
+            'user_id'        => $userId,
+            'order_type'     => OrderType::Donation->value,
+            'status'         => OrderStatus::Pending->value,
+            'subtotal'       => $amount->toDecimal(),
+            'discount_total' => '0.00',
+            'tax_total'      => '0.00',
+            'total'          => $amount->toDecimal(),
+            'currency'       => $amount->currency,
+            'ip_address'     => $ipAddress === null ? null : substr($ipAddress, 0, 45),
+            'expires_at'     => $now->modify('+' . $this->settings->orderExpiryHours . ' hours')->format(DateRange::DB_FORMAT),
+            'created'        => $now->format(DateRange::DB_FORMAT),
+            'modified'       => $now->format(DateRange::DB_FORMAT),
+        ]);
+
+        $this->audit->record('order.create', 'order', $orderId, AuditLogService::ACTOR_SYSTEM, null, null, [
+            'type'     => OrderType::Donation->value,
+            'total'    => $amount->toDecimal(),
+            'currency' => $amount->currency,
+            'user_id'  => $userId,
+        ]);
+
+        return $orderId;
+    }
+
+    /** Inserts the order, then gives it its number: sequential, derived from the id (unique because the id is). */
+    private function insertNumbered(object $order): int
+    {
+        $this->db->insertObject('#__jsm_orders', $order, 'id');
+        $orderId = (int) $order->id;
+
+        $updateOrders = (object) [
+            'id'           => $orderId,
+            'order_number' => $this->settings->orderPrefix . '-' . str_pad((string) $orderId, 6, '0', STR_PAD_LEFT),
+        ];
+        $this->db->updateObject('#__jsm_orders', $updateOrders, 'id');
 
         return $orderId;
     }
@@ -315,13 +359,17 @@ final class OrderService
     /** The single line item of an order. */
     public function item(int $orderId): object
     {
-        $row = $this->db->setQuery(
+        return $this->itemOrNull($orderId) ?? throw new NotFoundException('COM_JSM_ERROR_ORDER_NOT_FOUND');
+    }
+
+    /** The order's line item; null for a donation, which has none. */
+    public function itemOrNull(int $orderId): ?object
+    {
+        return $this->db->setQuery(
             $this->db->createQuery()->select('*')->from($this->db->quoteName('#__jsm_order_items'))
                 ->where($this->db->quoteName('order_id') . ' = :id')->bind(':id', $orderId, ParameterType::INTEGER)
                 ->order($this->db->quoteName('id'))
-        )->loadObject();
-
-        return $row ?: throw new NotFoundException('COM_JSM_ERROR_ORDER_NOT_FOUND');
+        )->loadObject() ?: null;
     }
 
     /** @return list<object> */

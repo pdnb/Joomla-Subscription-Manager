@@ -15,11 +15,11 @@ use Jsm\Component\Jsm\Administrator\Domain\ValidationException;
 use Jsm\Component\Jsm\Administrator\Helper\Services;
 use Jsm\Component\Jsm\Administrator\Payment\PaymentInstruction;
 use Jsm\Component\Jsm\Administrator\Service\Buyer;
+use Jsm\Component\Jsm\Site\Helper\CheckoutUrls;
 use Jsm\Component\Jsm\Site\Helper\CurrentBuyer;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
-use Joomla\CMS\Uri\Uri;
 
 // phpcs:disable PSR1.Files.SideEffects
 \defined('_JEXEC') or die;
@@ -41,18 +41,11 @@ class PaymentController extends BaseController
             $email    = (string) ($this->app->getIdentity()->email ?? '');
             $method   = $this->input->post->getCmd('method', '');
             $payments = Services::get()->payments();
-            // A provider that posts the payer back cross-site gets the public bounce task (see ReturnController).
-            $bounce   = $payments->registry()->get($method)?->capabilities()->postReturn ?? false;
             $result   = $payments->start(
                 $orderId,
                 $buyer->userId,
                 $method,
-                static fn (string $number): array => [
-                    self::absolute($bounce
-                        ? 'index.php?option=com_jsm&task=return.receive&number=' . rawurlencode($number)
-                        : 'index.php?option=com_jsm&view=paymentresult&number=' . rawurlencode($number)),
-                    self::absolute('index.php?option=com_jsm&view=paymentresult&cancelled=1&number=' . rawurlencode($number)),
-                ],
+                CheckoutUrls::forPayment($payments->registry()->get($method)?->capabilities()->postReturn ?? false),
                 $email !== '' ? $email : null
             );
 
@@ -147,10 +140,5 @@ class PaymentController extends BaseController
             // Storage misconfiguration and similar: never leak paths to the member.
             $this->setRedirect(Route::_($errorUrl, false), Text::_('COM_JSM_ERROR_PAYMENT_GENERIC'), 'error');
         }
-    }
-
-    private static function absolute(string $url): string
-    {
-        return Route::_($url, false, Route::TLS_IGNORE, true) ?: rtrim(Uri::root(), '/') . '/' . $url;
     }
 }

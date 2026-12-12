@@ -11,6 +11,7 @@ namespace Jsm\Component\Jsm\Site\View\Order;
 
 use Jsm\Component\Jsm\Administrator\Domain\Money;
 use Jsm\Component\Jsm\Administrator\Domain\NotFoundException;
+use Jsm\Component\Jsm\Administrator\Domain\OrderType;
 use Jsm\Component\Jsm\Administrator\Domain\PaymentStatus;
 use Jsm\Component\Jsm\Administrator\Helper\Services;
 use Jsm\Component\Jsm\Site\View\MemberPage;
@@ -25,7 +26,8 @@ class HtmlView extends MemberPage
 {
     protected object $order;
 
-    protected object $item;
+    /** The plan line; null for a donation. */
+    protected ?object $item = null;
 
     protected bool $canCancel = false;
 
@@ -49,7 +51,7 @@ class HtmlView extends MemberPage
 
         try {
             $this->order = $orders->getForUser($id, $this->buyer->userId);
-            $this->item  = $orders->item($id);
+            $this->item  = $this->order->order_type === OrderType::Donation->value ? null : $orders->item($id);
         } catch (NotFoundException) {
             throw new \RuntimeException(Text::_('COM_JSM_ERROR_ORDER_NOT_FOUND'), 404);
         }

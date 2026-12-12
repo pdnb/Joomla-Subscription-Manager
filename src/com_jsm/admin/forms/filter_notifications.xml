@@ -28,6 +28,8 @@
 			<option value="subscription_cancelled">COM_JSM_MAIL_SUBSCRIPTION_CANCELLED_TITLE</option>
 			<option value="payment_failed">COM_JSM_MAIL_PAYMENT_FAILED_TITLE</option>
 			<option value="auto_renew_stopped">COM_JSM_MAIL_AUTO_RENEW_STOPPED_TITLE</option>
+			<option value="receipt">COM_JSM_MAIL_RECEIPT_TITLE</option>
+			<option value="donation_receipt">COM_JSM_MAIL_DONATION_RECEIPT_TITLE</option>
 		</field>
 	</fields>
 	<fields name="list">

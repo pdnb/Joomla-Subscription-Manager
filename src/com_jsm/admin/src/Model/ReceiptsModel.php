@@ -20,7 +20,7 @@ use Joomla\Database\QueryInterface;
 
 class ReceiptsModel extends ListModel
 {
-    private const FILTERS = ['search', 'source', 'date_from', 'date_to'];
+    private const FILTERS = ['search', 'source', 'series', 'date_from', 'date_to'];
 
     /**
      * @param array<string,mixed> $config

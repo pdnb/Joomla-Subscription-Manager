@@ -58,6 +58,31 @@
 		<field name="field_country" type="text" label="COM_JSM_CONFIG_FIELD_COUNTRY"
 			description="COM_JSM_CONFIG_FIELD_COUNTRY_DESC" default="country_of_citizenship" maxlength="100" filter="string" />
 	</fieldset>
+	<fieldset name="donations" label="COM_JSM_CONFIG_DONATIONS" description="COM_JSM_CONFIG_DONATIONS_DESC">
+		<field name="donations_enabled" type="radio" layout="joomla.form.field.radio.switcher" label="COM_JSM_CONFIG_DONATIONS_ENABLED"
+			description="COM_JSM_CONFIG_DONATIONS_ENABLED_DESC" default="0" filter="integer">
+			<option value="0">JNO</option>
+			<option value="1">JYES</option>
+		</field>
+		<field name="donation_min_amount" type="text" label="COM_JSM_CONFIG_DONATION_MIN"
+			default="10" maxlength="12" pattern="[0-9]{1,9}(\.[0-9]{1,2})?" filter="string" validate="regex" />
+		<field name="donation_max_amount" type="text" label="COM_JSM_CONFIG_DONATION_MAX"
+			default="50000" maxlength="12" pattern="[0-9]{1,9}(\.[0-9]{1,2})?" filter="string" validate="regex" />
+		<field name="donation_presets" type="text" label="COM_JSM_CONFIG_DONATION_PRESETS"
+			description="COM_JSM_CONFIG_DONATION_PRESETS_DESC" default="25,50,100,500" maxlength="80" pattern="[0-9, ]*" filter="string" validate="regex" />
+		<field name="donation_methods" type="sql" multiple="true" layout="joomla.form.field.list-fancy-select"
+			label="COM_JSM_CONFIG_DONATION_METHODS" description="COM_JSM_CONFIG_DONATION_METHODS_DESC" default="twoctwop"
+			query="SELECT plugin, title FROM #__jsm_payment_methods WHERE plugin != 'offline' ORDER BY ordering, id"
+			key_field="plugin" value_field="title" />
+		<field name="donation_receipt_prefix" type="text" label="COM_JSM_CONFIG_DONATION_RECEIPT_PREFIX"
+			description="COM_JSM_CONFIG_DONATION_RECEIPT_PREFIX_DESC" default="D" maxlength="7" pattern="[A-Z]{1,6}-?" filter="string" validate="regex" />
+		<field name="donation_receipt_start" type="number" label="COM_JSM_CONFIG_DONATION_RECEIPT_START"
+			description="COM_JSM_CONFIG_DONATION_RECEIPT_START_DESC" default="1" min="1" max="999999999" filter="integer" />
+		<field name="donation_intro" type="textarea" label="COM_JSM_CONFIG_DONATION_INTRO"
+			description="COM_JSM_CONFIG_DONATION_INTRO_DESC" default="" rows="4" cols="60" filter="string" />
+		<field name="donation_receipt_footer" type="textarea" label="COM_JSM_CONFIG_DONATION_RECEIPT_FOOTER"
+			description="COM_JSM_CONFIG_DONATION_RECEIPT_FOOTER_DESC" default="This official receipt is a computer-generated advice and requires no signature." rows="3" cols="60" filter="string" />
+	</fieldset>
 	<fieldset name="dashboard" label="COM_JSM_CONFIG_DASHBOARD">
 		<field name="dashboard_upcoming_days" type="number" label="COM_JSM_CONFIG_UPCOMING_DAYS"
 			default="14" min="1" max="365" filter="integer" />

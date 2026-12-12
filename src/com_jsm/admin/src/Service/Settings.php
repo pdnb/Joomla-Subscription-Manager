@@ -54,7 +54,22 @@ final class Settings
         public readonly string $receiptFooter = self::DEFAULT_RECEIPT_FOOTER,
         /** Names of the com_users user custom fields printed as Affiliation and Country. */
         public readonly string $fieldAffiliation = 'affiliation',
-        public readonly string $fieldCountry = 'country_of_citizenship'
+        public readonly string $fieldCountry = 'country_of_citizenship',
+        public readonly bool $donationsEnabled = false,
+        /** Donation limits as decimal strings in the donation currency (DonationService::CURRENCY). */
+        public readonly string $donationMin = '10.00',
+        public readonly string $donationMax = '50000.00',
+        /** @var list<int> amounts offered as buttons */
+        public readonly array $donationPresets = [25, 50, 100, 500],
+        /** @var list<string> payment method plugins a donor may use */
+        public readonly array $donationMethods = ['twoctwop'],
+        /** Starts every donation receipt number; letters, so they never collide with membership receipts. */
+        public readonly string $donationReceiptPrefix = 'D',
+        /** The next donation receipt number is at least this value. */
+        public readonly int $donationReceiptStart = 1,
+        /** Plain text above the donation form. */
+        public readonly string $donationIntro = '',
+        public readonly string $donationReceiptFooter = self::DEFAULT_RECEIPT_FOOTER
     ) {
     }
 
@@ -117,7 +132,16 @@ final class Settings
             mb_substr(trim(str_replace("\r", '', $get('receipt_issuer', ''))), 0, 1000),
             mb_substr(trim($get('receipt_footer', self::DEFAULT_RECEIPT_FOOTER)), 0, 500),
             self::fieldName($get('field_affiliation', 'affiliation'), 'affiliation'),
-            self::fieldName($get('field_country', 'country_of_citizenship'), 'country_of_citizenship')
+            self::fieldName($get('field_country', 'country_of_citizenship'), 'country_of_citizenship'),
+            (int) $get('donations_enabled', 0) === 1,
+            self::amount($get('donation_min_amount', '10'), '10.00'),
+            self::amount($get('donation_max_amount', '50000'), '50000.00'),
+            self::intList($get('donation_presets', '25,50,100,500'), 1, 999999999, 8),
+            self::plugins($params['donation_methods'] ?? 'twoctwop'),
+            self::receiptPrefix($get('donation_receipt_prefix', 'D')),
+            self::clamp((int) $get('donation_receipt_start', 1), 1, 999999999),
+            mb_substr(trim(str_replace("\r", '', $get('donation_intro', ''))), 0, 2000),
+            mb_substr(trim($get('donation_receipt_footer', self::DEFAULT_RECEIPT_FOOTER)), 0, 500)
         );
     }
 
@@ -191,6 +215,40 @@ final class Settings
     private static function timezone(string $value): string
     {
         return \in_array($value, \DateTimeZone::listIdentifiers(), true) ? $value : 'UTC';
+    }
+
+    /** A positive amount with at most two decimals, as a decimal string; anything else gives the default. */
+    private static function amount(string $value, string $default): string
+    {
+        return preg_match('/^\d{1,9}(\.\d{1,2})?$/D', trim($value)) === 1 && (float) $value >= 1 ? trim($value) : $default;
+    }
+
+    /**
+     * Plugin names from a multiple-choice option (array) or a comma-separated string. The offline method only labels
+     * payments staff recorded by hand, so it is never one of them.
+     *
+     * @return list<string>
+     */
+    private static function plugins(mixed $value): array
+    {
+        $out = [];
+
+        foreach (\is_array($value) ? $value : (preg_split('/[\s,;]+/', (string) $value) ?: []) as $part) {
+            $part = \is_string($part) ? trim($part) : '';
+
+            if (preg_match('/^[a-z0-9_]{1,50}$/D', $part) === 1 && $part !== PaymentService::OFFLINE_PLUGIN && !\in_array($part, $out, true)) {
+                $out[] = $part;
+            }
+        }
+
+        return $out;
+    }
+
+    private static function receiptPrefix(string $value): string
+    {
+        $value = strtoupper(trim($value));
+
+        return preg_match('/^[A-Z]{1,6}-?$/D', $value) === 1 ? $value : 'D';
     }
 
     private static function clamp(int $value, int $min, int $max): int
