@@ -854,6 +854,74 @@ try {
     check(!str_contains($denied['headers'], 'text/csv') && (int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'report.export' AND actor_id = {$ids['adm']}") === 0, 'forged export denied without jsm.reports.view / jsm.export');
 
     // -------------------------------------------------------------------------------------------------
+    step('Grant a membership by hand (1.11.0)');
+    $db->query("INSERT INTO {$p}jsm_plans (title, alias, plan_type, price, currency, interval_unit, interval_count, trial_days, allow_auto_renew, fixed_end_month, fixed_end_day, state, access, language, created, modified)
+        VALUES ('Live Grant {$suffix}', 'live-grant-{$suffix}', 'annual', 500.00, 'THB', 'year', 1, 0, 0, 12, 31, 1, 1, '*', UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+    $grantPlan = (int) $db->insert_id;
+    $planIds[] = $grantPlan;
+    $target    = $ids['reg2'];
+    $grantUrl  = 'administrator/index.php?option=com_jsm&view=grant&user_id=' . $target;
+    $grantRows = fn (): string => (int) $one("SELECT COUNT(*) FROM {$p}jsm_orders WHERE user_id = {$target} AND subscription_id IN (SELECT id FROM {$p}jsm_subscriptions WHERE plan_id = {$grantPlan})")
+        . '/' . (int) $one("SELECT COUNT(*) FROM {$p}jsm_payments WHERE user_id = {$target} AND provider = 'offline'");
+    $post = fn (Browser $b, string $token, array $jform): array => $b->request('administrator/index.php?option=com_jsm', ['task' => 'grant.save', $token => 1, 'jform' => ['user_id' => $target, 'plan_id' => $grantPlan] + $jform]);
+    check($mgr->request($grantUrl)['status'] === 403, 'grant form returns 403 without jsm.subscription.manage and jsm.payment.approve');
+    $mgrList = $mgr->request('administrator/index.php?option=com_jsm&view=members');
+    check(!str_contains($mgrList['body'], 'view=grant'), 'no grant button without either permission');
+    $post($mgr, Browser::token($mgrList['body']), ['mode' => 'complimentary', 'note' => 'forged']);
+    $post($mgr, Browser::token($mgrList['body']), ['mode' => 'offline', 'amount_received' => '500.00']);
+    check($grantRows() === '0/0', 'forged grants denied without the permissions', $grantRows());
+
+    $form = $su->request($grantUrl);
+    $tok  = Browser::token($form['body']);
+    check($form['status'] === 200 && str_contains($form['body'], 'name="jform[plan_id]"') && str_contains($form['body'], 'name="jform[mode]"') && str_contains($form['body'], 'Live Grant ' . $suffix), 'super user sees the grant form with the plan list');
+    check(str_contains($form['body'], 'value="' . $target . '"'), 'user chosen on the way in is prefilled');
+    check(str_contains($su->request('administrator/index.php?option=com_jsm&view=members')['body'], 'view=grant') && str_contains($su->request('administrator/index.php?option=com_jsm&view=subscriptions')['body'], 'view=grant'), 'Members and Subscriptions offer the grant button');
+
+    $su->request('administrator/index.php?option=com_jsm', ['task' => 'grant.save', 'jform' => ['user_id' => $target, 'plan_id' => $grantPlan, 'mode' => 'complimentary', 'note' => 'no token']]);
+    check($grantRows() === '0/0', 'grant without a CSRF token rejected');
+    $post($su, $tok, ['mode' => 'complimentary', 'note' => '  ']);
+    check($grantRows() === '0/0', 'complimentary grant without a reason refused');
+    $post($su, $tok, ['mode' => 'offline', 'amount_received' => '499.99', 'reference' => 'LIVE-' . $suffix]);
+    check($grantRows() === '0/0', 'offline grant with a different amount refused, nothing left behind');
+    $post($su, $tok, ['mode' => 'gift']);
+    check($grantRows() === '0/0', 'unknown grant mode refused');
+
+    $post($su, $tok, ['mode' => 'complimentary', 'note' => 'Live honorary']);
+    $gSub = $row("SELECT * FROM {$p}jsm_subscriptions WHERE user_id = {$target} AND plan_id = {$grantPlan}");
+    $gOrd = $row("SELECT * FROM {$p}jsm_orders WHERE subscription_id = " . (int) ($gSub['id'] ?? 0));
+    check($gSub !== null && $gSub['status'] === 'active' && preg_match('/-12-31 /', (string) $gSub['end_date']) === 1, 'complimentary grant activates the subscription with the fixed 31 December end', json_encode($gSub));
+    check($gOrd !== null && $gOrd['status'] === 'paid' && $gOrd['total'] === '0.00' && $gOrd['discount_total'] === '500.00' && str_contains((string) $gOrd['notes'], 'Live honorary'), 'complimentary order is a zero-total paid order that keeps the reason', json_encode($gOrd));
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_payments WHERE order_id = " . (int) ($gOrd['id'] ?? 0)) === 0 && (int) $one("SELECT COUNT(*) FROM {$p}jsm_receipts WHERE order_id = " . (int) ($gOrd['id'] ?? 0)) === 0, 'complimentary grant records no payment and no receipt');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'subscription.admin_grant' AND entity_id = " . (int) ($gSub['id'] ?? 0) . " AND actor_id = {$ids['su']}") === 1, 'grant audited with the staff member');
+    check($one("SELECT status FROM {$p}jsm_members WHERE user_id = {$target}") === 'active', 'member row exists for the granted user');
+
+    // The same plan again, paid outside the system: a renewal that adds a whole year.
+    $firstEnd = (string) $gSub['end_date'];
+    $form     = $su->request($grantUrl);
+    check(str_contains($form['body'], 'Live Grant ' . $suffix) && preg_match('/view=subscription&(?:amp;)?id=' . (int) $gSub['id'] . '\b/', $form['body']) === 1, 'the form lists the user\'s current subscriptions');
+    $tok = Browser::token($form['body']);
+    $post($su, $tok, ['mode' => 'offline', 'amount_received' => '500', 'reference' => 'LIVE-' . $suffix, 'note' => 'Cash at the desk']);
+    $offPay = $row("SELECT * FROM {$p}jsm_payments WHERE user_id = {$target} AND provider = 'offline'");
+    check($offPay !== null && $offPay['status'] === 'succeeded' && $offPay['amount'] === '500.00' && $offPay['provider_reference'] === 'LIVE-' . $suffix && (int) $offPay['verified_by'] === $ids['su'], 'offline grant records a succeeded payment by the staff member', json_encode($offPay));
+    $newEnd = (string) $one("SELECT end_date FROM {$p}jsm_subscriptions WHERE id = " . (int) $gSub['id']);
+    check($newEnd !== '' && substr($newEnd, 0, 4) === (string) ((int) substr($firstEnd, 0, 4) + 1) && substr($newEnd, 4) === substr($firstEnd, 4), 'renewal added one whole year to the fixed end date', $firstEnd . ' -> ' . $newEnd);
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_receipts WHERE payment_id = " . (int) ($offPay['id'] ?? 0)) === 1 && (int) $one("SELECT COUNT(*) FROM {$p}jsm_notifications WHERE event = 'receipt' AND status = 'queued' AND user_id = {$target}") === 1, 'a receipt was issued and its e-mail queued (not sent)');
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_notifications WHERE event = 'order_created' AND related_type = 'order' AND related_id IN (SELECT id FROM {$p}jsm_orders WHERE subscription_id = " . (int) $gSub['id'] . ")") === 0, 'no "please pay" e-mail for a staff grant');
+
+    $post($su, $tok, ['mode' => 'offline', 'amount_received' => '500', 'reference' => 'LIVE-' . $suffix]);
+    check((int) $one("SELECT COUNT(*) FROM {$p}jsm_payments WHERE user_id = {$target} AND provider = 'offline'") === 1 && $newEnd === (string) $one("SELECT end_date FROM {$p}jsm_subscriptions WHERE id = " . (int) $gSub['id']), 'a reference already used is refused and changes nothing');
+
+    $payPage = $su->request('administrator/index.php?option=com_jsm&view=payment&id=' . (int) $offPay['id']);
+    check($payPage['status'] === 200 && str_contains($payPage['body'], 'Recorded by staff (offline)') && str_contains($payPage['body'], 'Cash at the desk') && str_contains($payPage['body'], 'task=receipt.download'), 'payment page shows the method title, the note and the receipt');
+
+    $methods = $su->request('administrator/index.php?option=com_jsm&view=paymentmethods');
+    check($methods['status'] === 200 && !str_contains($methods['body'], 'Recorded by staff'), 'the offline method is not listed under Payment Methods');
+    $offMethod = (int) $one("SELECT id FROM {$p}jsm_payment_methods WHERE plugin = 'offline'");
+    $su->request('administrator/index.php?option=com_jsm&view=paymentmethods', ['task' => 'paymentmethod.publish', 'id' => $offMethod, Browser::token($methods['body']) => 1]);
+    check($offMethod > 0 && (int) $one("SELECT state FROM {$p}jsm_payment_methods WHERE id = {$offMethod}") === 0, 'forged publish of the offline method refused');
+    $db->query("DELETE FROM {$p}jsm_audit_logs WHERE entity_type = 'payment_method' AND entity_id = {$offMethod}");
+
+    // -------------------------------------------------------------------------------------------------
     step('Joomla user deletion (plg_system_jsm)');
     $userList = $su->request('administrator/index.php?option=com_users&view=users');
     $su->request('administrator/index.php?option=com_users&view=users', ['task' => 'users.delete', 'cid' => [$ids['reg']], 'boxchecked' => 1, Browser::token($userList['body']) => 1]);

@@ -34,6 +34,17 @@ final class AclTest extends TestCase
         self::assertNull(Acl::actionFor('payment.markpaid'));
     }
 
+    public function testGrantTasksFollowTheMode(): void
+    {
+        self::assertSame('jsm.subscription.manage', Acl::actionFor('grant.complimentary'));
+        self::assertSame('jsm.payment.approve', Acl::actionFor('grant.offline'));
+        self::assertSame('jsm.payment.approve', Acl::actionFor('GRANT.OFFLINE'));
+
+        foreach (['grant.save', 'grant.', 'grant.gift', 'grant'] as $task) {
+            self::assertNull(Acl::actionFor($task), $task);
+        }
+    }
+
     public function testUnknownTasksAreDenied(): void
     {
         foreach (['member.delete', 'members.publish', 'member.suspendx', '', 'export'] as $task) {
