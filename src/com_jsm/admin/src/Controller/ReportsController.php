@@ -27,8 +27,8 @@ use Joomla\CMS\Router\Route;
 class ReportsController extends BaseController
 {
     /**
-     * CSV export of one report for a date range (POST, CSRF token). Requires both jsm.reports.view and
-     * jsm.export; every export is written to the audit log before any data is sent.
+     * CSV export of one report for a date range, or of the members as they are now (POST, CSRF token). Requires
+     * both jsm.reports.view and jsm.export; every export is written to the audit log before any data is sent.
      */
     public function export(): void
     {
@@ -71,11 +71,21 @@ class ReportsController extends BaseController
         }
 
         $services = Services::get();
-        $services->auditLog()->record('report.export', 'report', null, AuditLogService::ACTOR_ADMIN, (int) $user->id, null, [
-            'type' => $type, 'from' => $from, 'to' => $to, 'granularity' => $granularity, 'zone' => $zone->getName(),
-        ]);
+        $scope    = ReportService::scope($input->getCmd('scope', 'current'));
+        $snapshot = \in_array($type, ReportService::SNAPSHOT_EXPORTS, true);
+        $payload  = ['type' => $type, 'from' => $from, 'to' => $to, 'granularity' => $granularity, 'zone' => $zone->getName()];
 
-        $file = 'jsm-' . ReportService::EXPORTS[$type] . '-' . str_replace('-', '', $from) . '-' . str_replace('-', '', $to) . '.csv';
+        if ($snapshot) {
+            $payload += ['snapshot' => true, 'scope' => $scope];
+        }
+
+        $services->auditLog()->record('report.export', 'report', null, AuditLogService::ACTOR_ADMIN, (int) $user->id, null, $payload);
+
+        // A snapshot is named after who it covers and the day it was taken, not after the date range.
+        $period = $snapshot
+            ? $scope . '-' . $services->clock()->now()->setTimezone($zone)->format('Ymd')
+            : str_replace('-', '', $from) . '-' . str_replace('-', '', $to);
+        $file   = 'jsm-' . ReportService::EXPORTS[$type] . '-' . $period . '.csv';
         $app->setHeader('Content-Type', 'text/csv; charset=utf-8', true);
         $app->setHeader('Content-Disposition', 'attachment; filename="' . $file . '"', true);
         $app->setHeader('Cache-Control', 'no-store, max-age=0', true);
@@ -85,7 +95,7 @@ class ReportsController extends BaseController
         // UTF-8 BOM so spreadsheet apps read Thai text correctly.
         echo "\xEF\xBB\xBF";
 
-        foreach ($services->reports()->export($type, $range, $zone, $granularity) as $row) {
+        foreach ($services->reports()->export($type, $range, $zone, $granularity, $scope) as $row) {
             echo CsvCell::line($row);
         }
 

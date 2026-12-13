@@ -12,6 +12,15 @@ The integration tests create and drop the MySQL database named in `JSM_TEST_DB_N
 For safety, that name **must end in `_test`**. The tests load the real `install.mysql.utf8.sql` and use a
 minimal `jt_users`, `jt_categories` (nested set), `jt_content`, `jt_menu`, `jt_modules` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
 
+## 1.15.0 coverage (members by country and type)
+
+* `tests/Unit/DonationDomainTest.php`: the country aliases (targets exist, lower-case keys, spacing and case, names
+  deliberately not accepted).
+* `tests/Integration/MemberCountryReportTest.php`: both scopes with exact counts per country and type, one row per
+  member (which subscription counts), decoy custom fields, ordering, a missing field, both CSV exports and formula
+  neutralisation.
+* `tests/Live/acl-test.php` (Reports step) covers the card and the two exports over HTTP (not yet run for 1.15.0).
+
 ## 1.14.0 coverage (Unicode receipts)
 
 * `tests/Unit/PdfDocumentTest.php`: Latin-1 documents embed nothing; per-run fallback; font subset checksum; Thai mark

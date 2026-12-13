@@ -321,7 +321,7 @@ final class ServiceFactory
 
     public function reports(): ReportService
     {
-        return new ReportService($this->db);
+        return new ReportService($this->db, $this->settings()->fieldCountry);
     }
 
     public function dashboardStats(\DateTimeZone $siteZone): DashboardStatsService

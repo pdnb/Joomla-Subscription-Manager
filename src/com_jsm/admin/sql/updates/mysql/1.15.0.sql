@@ -1,0 +1,2 @@
+-- 1.15.0 adds the report of members by country and type: no schema change.
+-- The file exists so that #__schemas records 1.15.0 (Joomla updates the schema version even when a file has no queries).

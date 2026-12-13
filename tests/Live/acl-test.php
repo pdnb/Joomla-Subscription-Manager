@@ -896,6 +896,7 @@ try {
     $to      = gmdate('Y-m-d', time() + 2 * 86400);
     $reports = $su->request('administrator/index.php?option=com_jsm&view=reports&from=' . $from . '&to=' . $to . '&granularity=day');
     check($reports['status'] === 200 && str_contains($reports['body'], 'Net revenue') && str_contains($reports['body'], 'task=reports.export'), 'super user sees the reports page with export buttons');
+    check(str_contains($reports['body'], 'Members by country and type') && str_contains($reports['body'], 'value="member-list"'), 'reports page shows the members by country and type card with its exports');
     $paidNet = (string) $one("SELECT SUM(amount - refunded_amount) FROM {$p}jsm_payments WHERE status IN ('succeeded', 'partially_refunded', 'refunded') AND paid_at >= '{$from} 00:00:00' - INTERVAL 1 DAY");
     check($paidNet !== '' && $paidNet !== '0.00', 'this run produced paid revenue', $paidNet);
 
@@ -908,10 +909,17 @@ try {
     check(!str_contains($csv['body'], 'tok_') && !str_contains(strtolower($csv['body']), 'provider_token_ref'), 'no saved-method token column in the export');
     check((int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'report.export' AND actor_id = {$ids['su']}") === 1, 'report export audited');
 
-    foreach (['revenue', 'plans', 'methods', 'refunds', 'orders', 'subscriptions', 'donations', 'donations-by-period'] as $type) {
+    foreach (['revenue', 'plans', 'methods', 'refunds', 'orders', 'subscriptions', 'donations', 'donations-by-period', 'members-by-country', 'member-list'] as $type) {
         $r = $export($su, ['type' => $type, 'from' => $from, 'to' => $to, 'granularity' => 'month', $repToken => 1]);
         check(str_contains($r['headers'], 'text/csv') && substr_count($r['body'], "\n") >= 1, $type . ' CSV export works');
     }
+
+    $list = $export($su, ['type' => 'member-list', 'from' => $from, 'to' => $to, $repToken => 1]);
+    check(str_starts_with($list['body'], "\xEF\xBB\xBFmember_id,") && (bool) preg_match('/Content-Disposition:[^\r\n]*filename="jsm-member-list-current-\d{8}\.csv/i', $list['headers']), 'member list export has a header and is named after the scope');
+    $list = $export($su, ['type' => 'member-list', 'scope' => 'all', 'from' => $from, 'to' => $to, $repToken => 1]);
+    check(str_starts_with($list['body'], "\xEF\xBB\xBFmember_id,") && str_contains($list['headers'], 'jsm-member-list-all-'), 'member list export of all members works');
+    $allPage = $su->request('administrator/index.php?option=com_jsm&view=reports&scope=all');
+    check($allPage['status'] === 200 && str_contains($allPage['body'], '<option value="all" selected>'), 'reports page shows all members when asked');
 
     $before = (int) $one("SELECT COUNT(*) FROM {$p}jsm_audit_logs WHERE action = 'report.export'");
     check(!str_contains($export($su, ['type' => 'payments', 'from' => $from, 'to' => $to])['headers'], 'text/csv'), 'export without CSRF token refused');

@@ -63,6 +63,10 @@ payment method is seeded unpublished (`1.7.0.sql`; no schema change). Enter the 
 key in the plugin, then publish the method under *Payment Methods* (see PAYMENT_INTEGRATION.md). Verified as a
 real 1.6.0 → 1.7.0 upgrade on the local Joomla 6.0.3 site, and as a clean install on Joomla 6.2.2.
 
+**1.14.0 → 1.15.0** adds the *Members by country and type* report and its two CSV exports. No schema change
+(`1.15.0.sql` only records the version). Assign plans to plan categories to get the member types (see
+ADMIN_GUIDE.md).
+
 ## Uninstall: data is retained
 
 Uninstalling the package removes code, menus and options, but **it does not drop any `#__jsm_*` table**. JSM

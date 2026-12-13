@@ -267,6 +267,40 @@ final class Countries
         'ZW' => 'Zimbabwe',
     ];
 
+    /**
+     * Other common English spellings (lower case) => code, mostly from older country lists such as the one of
+     * the former J3 membership site. Ambiguous or obsolete names (Kosovo, Serbia and Montenegro) are left out.
+     */
+    public const ALIASES = [
+        'united states of america'          => 'US',
+        'iran, islamic republic of'         => 'IR',
+        'korea, republic of'                => 'KR',
+        'korea, south'                      => 'KR',
+        'korea, north'                      => 'KP',
+        'viet nam'                          => 'VN',
+        'turkey'                            => 'TR',
+        'russian federation'                => 'RU',
+        'palestinian territory, occupied'   => 'PS',
+        'czech republic'                    => 'CZ',
+        'brunei darussalam'                 => 'BN',
+        'myanmar (burma)'                   => 'MM',
+        'heard island and mcdonald islands' => 'HM',
+        'virgin islands, british'           => 'VG',
+        'reunion'                           => 'RE',
+        'the bahamas'                       => 'BS',
+        'congo, republic of the'            => 'CG',
+        'congo, democratic republic of the' => 'CD',
+        "cote d'ivoire"                     => 'CI',
+        'east timor (timor-leste)'          => 'TL',
+        'the gambia'                        => 'GM',
+        'macedonia'                         => 'MK',
+        'micronesia, federated states of'   => 'FM',
+        'saint vincent and the grenadines'  => 'VC',
+        'sao tome and principe'             => 'ST',
+        'swaziland'                         => 'SZ',
+        'vatican city (holy see)'           => 'VA',
+    ];
+
     public static function exists(string $code): bool
     {
         return isset(self::NAMES[$code]);
@@ -278,7 +312,7 @@ final class Countries
         return self::NAMES[$code] ?? '';
     }
 
-    /** The code of a code or English name, ignoring case; null when it is neither. */
+    /** The code of a code, English name or known other spelling, ignoring case; null when it is none. */
     public static function codeFor(string $value): ?string
     {
         $value = mb_strtolower(trim($value));
@@ -293,6 +327,6 @@ final class Countries
             }
         }
 
-        return null;
+        return self::ALIASES[preg_replace('/\s+/u', ' ', $value) ?? $value] ?? null;
     }
 }

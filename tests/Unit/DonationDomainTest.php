@@ -50,6 +50,18 @@ final class DonationDomainTest extends TestCase
         self::assertSame(['TH', 'TH', 'ID', null], [Countries::codeFor('th'), Countries::codeFor('Thailand'), Countries::codeFor('indonesia'), Countries::codeFor('Narnia')]);
     }
 
+    public function testOtherSpellingsOfCountryNames(): void
+    {
+        foreach (Countries::ALIASES as $alias => $code) {
+            self::assertTrue(Countries::exists($code), $alias);
+            self::assertSame(mb_strtolower($alias), $alias);
+            self::assertSame($code, Countries::codeFor($alias), $alias);
+        }
+
+        self::assertSame(['US', 'KR', 'CI'], [Countries::codeFor('United States of America'), Countries::codeFor('  korea,   south '), Countries::codeFor("Cote d'Ivoire")]);
+        self::assertSame([null, null, null], [Countries::codeFor('Kosovo'), Countries::codeFor('Serbia and Montenegro'), Countries::codeFor('South Korean')]);
+    }
+
     public function testLimits(): void
     {
         $limits = DonationLimits::of('10', '500', [5, 25, 500, 1000], 'USD');
