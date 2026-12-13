@@ -31,9 +31,14 @@ class HtmlView extends BaseHtmlView
     protected string $granularity = 'month';
     protected string $zoneName = 'UTC';
     protected bool $canExport = false;
+    protected string $scope = 'current';
+    protected string $countryField = '';
 
     /** @var array<string, mixed> */
     protected array $report = [];
+
+    /** @var array{field_found: bool, total: int, types: list<array{id: int, title: string}>, countries: list<array{code: string, country: string, recognised: bool, total: int, by_type: array<int, int>}>} */
+    protected array $byCountry = ['field_found' => false, 'total' => 0, 'types' => [], 'countries' => []];
 
     public function display($tpl = null): void
     {
@@ -77,6 +82,10 @@ class HtmlView extends BaseHtmlView
             'donations' => $reports->donationTotals($range),
             'donationPeriods' => $reports->donationsByPeriod($range, $zone, $this->granularity),
         ];
+
+        $this->scope        = ReportService::scope($input->getCmd('scope', 'current'));
+        $this->countryField = $services->settings()->fieldCountry;
+        $this->byCountry    = $reports->membersByCountryAndType($this->scope);
 
         $this->getDocument()->getWebAssetManager()->useStyle('com_jsm.admin');
         ToolbarHelper::title(Text::_('COM_JSM_REPORTS_TITLE'), 'chart');

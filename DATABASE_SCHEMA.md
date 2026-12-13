@@ -1,4 +1,4 @@
-# Database Schema (v1.13.0)
+# Database Schema (v1.15.0)
 
 The source of truth is [src/com_jsm/admin/sql/install.mysql.utf8.sql](src/com_jsm/admin/sql/install.mysql.utf8.sql).
 Every table uses InnoDB and utf8mb4_unicode_ci. DATETIME values are UTC. Money is stored as `DECIMAL(15,2)`
@@ -32,6 +32,8 @@ with a `CHAR(3)` currency. Status columns are `VARCHAR(32)`, validated by PHP en
 | 24 | `#__jsm_receipts` | Numbered payment receipts (1.10.0): `receipt_number` (printed, e.g. `001085`), numeric `seq`, `payment_id` (NULL for some imported J3 receipts), order, user, `issued_on` (date in the site time zone), `source` (`jsm`, `j3` = from com_membership), a frozen snapshot of what was printed (payer name, affiliation, e-mail, country, description, amount, currency), `emailed_at`; since 1.13.0 `series` (`membership`, `donation`) and, on donation receipts, `payer_tax_id` and `payer_address` | UNIQUE receipt_number, (series, seq), payment_id; FK order, payment RESTRICT; indexes user, order, issued_on |
 | 25 | `#__jsm_sequences` | Named counters (1.10.0). The `receipt` row holds the last receipt number handed out and is locked `FOR UPDATE` inside the payment transaction; `donation_receipt` (1.13.0) does the same for donation receipts | PK name |
 | 26 | `#__jsm_donations` | One row per donation order (1.13.0): donor `user_id`, `payment_id` (NULL until paid), and what the donor typed: `donor_name`, `donor_country` (ISO alpha-2), `tax_id` (Thai donors only), `address`, `amount`, `currency` | UNIQUE order_id, payment_id; FK order, payment RESTRICT; indexes user, created |
+
+1.14.0 and 1.15.0: no schema change.
 
 ### 1.13.0 additions
 
@@ -138,6 +140,8 @@ ranges on `paid_at`. Amounts are summed as integers in minor units, never as flo
 | 1.11.0 | `1.11.0.sql` | Seeds the unpublished `offline` row in `#__jsm_payment_methods` (payments recorded by staff). No schema change |
 | 1.12.0 | `1.12.0.sql` | `#__jsm_members` gains `signup_plan_id` / `signup_plan_at` (plan chosen on the registration form) |
 | 1.13.0 | `1.13.0.sql` | `#__jsm_donations`; receipt series and donor columns; nullable `#__jsm_orders.member_id`; `donation_receipt` counter |
+| 1.14.0 | `1.14.0.sql` | No schema change (Unicode receipts) |
+| 1.15.0 | `1.15.0.sql` | No schema change (report of members by country and type) |
 
 Each future version adds `sql/updates/mysql/<version>.sql` and, when the change is structural, an
 idempotent repair in `script.php` (`INDEX_REPAIRS`, `COLUMN_REPAIRS`) for reinstalls over retained tables; new

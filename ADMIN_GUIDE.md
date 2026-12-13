@@ -339,11 +339,37 @@ the site time zone, both included, up to ten years) and group by day or month.
   auto-renewing and pending subscriptions per plan.
 * **Members**: all members, members with access now, suspended now, new in the period, and members who paid
   in the period.
+* **Members by country and type** (1.15.0): see below.
 
 **Export CSV** (needs *View Reports* and *Export Data*) downloads the report or its detail rows: revenue by
 period, by plan or by method, payments, refunds, orders (created in the period) and subscriptions (that
 overlapped the period). Dates in the files are UTC (columns end in `_utc`), amounts are plain decimals in the
 row's currency. Every export is recorded in the audit log with the period and the type.
+
+### Members by country and type
+
+This card counts the members as they are **now**; the period at the top of the page does not apply to it.
+Choose *Current members* (the default: active account with an active or in-grace subscription) or *All members*
+(everyone with any subscription, expired and unpaid ones and suspended accounts included, deleted accounts left out).
+
+* **Plan categories are the member type.** The plan type (monthly, annual, lifetime, …) is the billing
+  interval, not the member type. Create categories under *Plan Categories* and assign each plan to one. Plans
+  without a category are counted under *No category*.
+* **Country** is the user custom field named in the options (*Country field*, default
+  `country_of_citizenship`). English country names, two-letter codes and common other spellings (for example
+  *United States of America* or *Korea, South*) are counted together. Any other text is listed as typed and
+  marked *(not a recognised country)*; correct it in the user's profile. An empty value is *Not given*.
+* Each member is counted **once**, under the plan category of the current subscription that runs longest
+  (lifetime first), otherwise of the latest one.
+
+Two exports (*View Reports* and *Export Data*, audited): **counts** (`country_code, country, type, members`)
+and the **member list** (one row per member with name, e-mail, country, type, plan, subscription and account
+status, end and member-since dates in UTC; the end is empty for lifetime and for subscriptions never started).
+The member list holds personal data: handle the file accordingly.
+
+**After migrating from com_membership (AsianPA):** the migration leaves every plan without a category. Once,
+create the categories *Regular* and *Student* under *Plan Categories*, then assign the six Regular plans to
+*Regular* and the six Student plans to *Student*.
 
 ## Permissions
 

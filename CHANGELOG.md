@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.15.0] - 2026-12-13 (Members by country and type)
+
+### Added
+- **Reports**: a *Members by country and type* card, for current members or all members. The type is the plan
+  category; the country is the user field named in the options.
+- Two CSV exports of it: counts per country and type, and the member list. Both need *View Reports* and *Export
+  Data*, are audited (with the scope), and are named `jsm-<export>-<current|all>-<date>.csv`.
+
+### Changed
+- Countries are also recognised by common other spellings (*United States of America*, *Korea, South*,
+  *Viet Nam*, …). This also pre-fills the country on the donation form for members who have such a value.
+- No database change.
+
+### Setting it up
+- Assign your plans to plan categories (for example *Regular* and *Student*); see ADMIN_GUIDE.md.
+
+### Verified
+- PHPUnit 466 tests, 2996 assertions on PHP 8.5.13 and 8.3.13; PHPStan level 6 clean against Joomla 6.2.2.
+- Real 1.14.0 → 1.15.0 upgrade on Joomla 6.0.3: install test 186/186. Clean install on Joomla 6.2.2: 184/184.
+- Live ACL test on Joomla 6.2.2: 290/290, with mail to a local sink. On Joomla 6.0.3: 278/278, registration sub-steps
+  skipped because that site can send real mail.
+- The card was viewed on Joomla 6.2.2 with made-up members.
+
 ## [1.14.0] - 2026-12-13 (Unicode receipts)
 
 ### Added

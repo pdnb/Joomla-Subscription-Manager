@@ -16,7 +16,7 @@ use Joomla\CMS\Router\Route;
 /** @var \Jsm\Component\Jsm\Administrator\View\Reports\HtmlView $this */
 $r      = $this->report;
 $money  = static fn (string $amount, string $currency): string => JsmHtml::money($amount, $currency);
-$export = function (string $type): string {
+$export = function (string $type, string $label = 'COM_JSM_REPORTS_EXPORT_CSV'): string {
     if (!$this->canExport) {
         return '';
     }
@@ -26,9 +26,10 @@ $export = function (string $type): string {
         . '<input type="hidden" name="from" value="' . $this->escape($this->from) . '">'
         . '<input type="hidden" name="to" value="' . $this->escape($this->to) . '">'
         . '<input type="hidden" name="granularity" value="' . $this->escape($this->granularity) . '">'
+        . '<input type="hidden" name="scope" value="' . $this->escape($this->scope) . '">'
         . HTMLHelper::_('form.token')
         . '<button type="submit" class="btn btn-sm btn-outline-secondary"><span class="icon-download" aria-hidden="true"></span> '
-        . Text::_('COM_JSM_REPORTS_EXPORT_CSV') . '</button></form>';
+        . Text::_($label) . '</button></form>';
 };
 $moneyTable = function (array $rows, array $lead) use ($money): string {
     if ($rows === []) {
@@ -62,6 +63,7 @@ $moneyTable = function (array $rows, array $lead) use ($money): string {
     <form action="<?php echo Route::_('index.php?option=com_jsm&view=reports'); ?>" method="get" class="row g-2 align-items-end mb-3">
         <input type="hidden" name="option" value="com_jsm">
         <input type="hidden" name="view" value="reports">
+        <input type="hidden" name="scope" value="<?php echo $this->escape($this->scope); ?>">
         <div class="col-auto">
             <label for="report-from" class="form-label"><?php echo Text::_('COM_JSM_REPORTS_FROM'); ?></label>
             <input type="date" id="report-from" name="from" class="form-control" value="<?php echo $this->escape($this->from); ?>" required>
@@ -151,6 +153,80 @@ $moneyTable = function (array $rows, array $lead) use ($money): string {
             </dl>
         </div></div></section>
     </div>
+
+    <?php $byCountry = $this->byCountry; ?>
+    <section class="card mb-3" id="jsm-members-by-country"><div class="card-body">
+        <h2 class="h4"><?php echo Text::_('COM_JSM_REPORTS_COUNTRY_TITLE'); ?></h2>
+        <form action="<?php echo Route::_('index.php?option=com_jsm&view=reports'); ?>" method="get" class="row g-2 align-items-end mb-2">
+            <input type="hidden" name="option" value="com_jsm">
+            <input type="hidden" name="view" value="reports">
+            <input type="hidden" name="from" value="<?php echo $this->escape($this->from); ?>">
+            <input type="hidden" name="to" value="<?php echo $this->escape($this->to); ?>">
+            <input type="hidden" name="granularity" value="<?php echo $this->escape($this->granularity); ?>">
+            <div class="col-auto">
+                <label for="report-scope" class="form-label"><?php echo Text::_('COM_JSM_REPORTS_COUNTRY_SCOPE'); ?></label>
+                <select id="report-scope" name="scope" class="form-select">
+                    <?php foreach (ReportService::SCOPES as $scope) : ?>
+                        <option value="<?php echo $scope; ?>"<?php echo $scope === $this->scope ? ' selected' : ''; ?>><?php echo Text::_('COM_JSM_REPORTS_COUNTRY_SCOPE_' . strtoupper($scope)); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-auto"><button type="submit" class="btn btn-secondary"><?php echo Text::_('COM_JSM_REPORTS_SHOW'); ?></button></div>
+        </form>
+        <p class="d-flex flex-wrap gap-2">
+            <?php echo $export('members-by-country', 'COM_JSM_REPORTS_COUNTRY_EXPORT_COUNTS'); ?>
+            <?php echo $export('member-list', 'COM_JSM_REPORTS_COUNTRY_EXPORT_LIST'); ?>
+        </p>
+        <p class="small text-muted"><?php echo Text::sprintf('COM_JSM_REPORTS_COUNTRY_NOTE', $this->escape($this->countryField)); ?></p>
+        <?php if (!$byCountry['field_found']) : ?>
+            <div class="alert alert-warning"><?php echo Text::sprintf('COM_JSM_REPORTS_COUNTRY_NO_FIELD', $this->escape($this->countryField)); ?></div>
+        <?php endif; ?>
+        <?php if ($byCountry['total'] === 0) : ?>
+            <p class="text-muted"><?php echo Text::_('COM_JSM_REPORTS_COUNTRY_NO_MEMBERS'); ?></p>
+        <?php else : ?>
+            <?php $totals = []; ?>
+            <div class="table-responsive">
+                <table class="table table-sm">
+                    <thead><tr>
+                        <th scope="col"><?php echo Text::_('COM_JSM_HEADING_COUNTRY'); ?></th>
+                        <?php foreach ($byCountry['types'] as $memberType) : ?>
+                            <th scope="col" class="text-end"><?php echo $memberType['id'] === 0 ? Text::_('COM_JSM_REPORTS_COUNTRY_NO_CATEGORY') : $this->escape($memberType['title']); ?></th>
+                        <?php endforeach; ?>
+                        <th scope="col" class="text-end"><?php echo Text::_('COM_JSM_HEADING_TOTAL'); ?></th>
+                    </tr></thead>
+                    <tbody>
+                    <?php foreach ($byCountry['countries'] as $row) : ?>
+                        <tr>
+                            <th scope="row" class="fw-normal">
+                                <?php if ($row['country'] === '') : ?>
+                                    <?php echo Text::_('COM_JSM_REPORTS_COUNTRY_NOT_GIVEN'); ?>
+                                <?php else : ?>
+                                    <?php echo $this->escape($row['country']); ?>
+                                    <?php if (!$row['recognised']) : ?>
+                                        <span class="text-muted"><?php echo Text::_('COM_JSM_REPORTS_COUNTRY_UNRECOGNISED'); ?></span>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            </th>
+                            <?php foreach ($byCountry['types'] as $memberType) : ?>
+                                <?php $count = $row['by_type'][$memberType['id']] ?? 0; ?>
+                                <?php $totals[$memberType['id']] = ($totals[$memberType['id']] ?? 0) + $count; ?>
+                                <td class="text-end"><?php echo (int) $count; ?></td>
+                            <?php endforeach; ?>
+                            <td class="text-end fw-bold"><?php echo (int) $row['total']; ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                    <tfoot><tr class="fw-bold">
+                        <th scope="row"><?php echo Text::_('COM_JSM_HEADING_TOTAL'); ?></th>
+                        <?php foreach ($byCountry['types'] as $memberType) : ?>
+                            <td class="text-end"><?php echo (int) ($totals[$memberType['id']] ?? 0); ?></td>
+                        <?php endforeach; ?>
+                        <td class="text-end"><?php echo (int) $byCountry['total']; ?></td>
+                    </tr></tfoot>
+                </table>
+            </div>
+        <?php endif; ?>
+    </div></section>
 
     <section class="card mb-3"><div class="card-body">
         <h2 class="h4 d-flex justify-content-between"><?php echo Text::_('COM_JSM_REPORTS_SUBSCRIPTIONS'); ?> <?php echo $export('subscriptions'); ?></h2>

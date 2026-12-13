@@ -9,7 +9,9 @@ declare(strict_types=1);
 
 namespace Jsm\Component\Jsm\Administrator\Service;
 
+use Jsm\Component\Jsm\Administrator\Domain\Countries;
 use Jsm\Component\Jsm\Administrator\Domain\DateRange;
+use Jsm\Component\Jsm\Administrator\Domain\MemberStatus;
 use Jsm\Component\Jsm\Administrator\Domain\PaymentStatus;
 use Jsm\Component\Jsm\Administrator\Domain\SubscriptionStatus;
 use Jsm\Component\Jsm\Administrator\Domain\ValidationException;
@@ -44,12 +46,27 @@ final class ReportService
         'subscriptions' => 'subscriptions',
         'donations'     => 'donations',
         'donations-by-period' => 'donations-by-period',
+        'members-by-country' => 'members-by-country',
+        'member-list'   => 'member-list',
     ];
+
+    /** Exports that show the members as they are now: they take a scope and ignore the date range. */
+    public const SNAPSHOT_EXPORTS = ['members-by-country', 'member-list'];
+
+    /** Which members the snapshot covers; the first is the default. */
+    public const SCOPES = ['current', 'all'];
 
     private const PAGE = 1000;
 
-    public function __construct(private readonly DatabaseInterface $db)
+    /** @param string $countryField name of the user custom field holding the member's country */
+    public function __construct(private readonly DatabaseInterface $db, private readonly string $countryField = 'country_of_citizenship')
     {
+    }
+
+    /** The requested scope, or "current" for anything unknown. */
+    public static function scope(string $scope): string
+    {
+        return \in_array($scope, self::SCOPES, true) ? $scope : self::SCOPES[0];
     }
 
     /**
@@ -340,15 +357,163 @@ final class ReportService
         ];
     }
 
+    // ------------------------------------------------------------------ members by country and type
+
+    /**
+     * One row per member as things are now. "current": active accounts with an active or in-grace subscription.
+     * "all": everyone with a subscription of any status, except deleted accounts.
+     *
+     * Each member appears once, under one subscription: of the entitled ones the lifetime one, else the one that
+     * ends last; with none entitled ("all" only), the newest. The member type is the category of that
+     * subscription's plan (0 and '' for none). The country is the custom field's value: the English name when
+     * recognised (`country_code` set), else the text as typed, or '' when there is none.
+     *
+     * Sorted by country (recognised by name, then unrecognised, then none), type title (none last), member id.
+     *
+     * @return list<array{member_id: int, user_id: int, name: string, username: string, email: string, country_code: string, country: string, type_id: int, type: string, plan: string, status: string, member_status: string, end_date: ?string, created: string}>
+     */
+    public function memberList(string $scope = 'current'): array
+    {
+        $entitled = implode(',', array_map([$this->db, 'quote'], SubscriptionStatus::entitledValues()));
+        $isLive   = 's.status IN (' . $entitled . ')';
+        $where    = self::scope($scope) === 'all'
+            ? 'm.status <> ' . $this->db->quote(MemberStatus::UserDeleted->value)
+            : $isLive . ' AND m.status = ' . $this->db->quote(MemberStatus::Active->value);
+
+        $rows = $this->db->setQuery(
+            'SELECT s.member_id, m.user_id, s.status, s.end_date, COALESCE(pl.title, CONCAT(\'#\', s.plan_id)) AS plan,'
+            . ' COALESCE(c.id, 0) AS type_id, c.title AS type, m.status AS member_status, m.created, u.name, u.username, u.email'
+            . ' FROM #__jsm_subscriptions s JOIN #__jsm_members m ON m.id = s.member_id'
+            . ' LEFT JOIN #__jsm_plans pl ON pl.id = s.plan_id'
+            . ' LEFT JOIN #__categories c ON c.id = pl.catid AND c.extension = ' . $this->db->quote('com_jsm')
+            . ' LEFT JOIN #__users u ON u.id = m.user_id'
+            . ' WHERE ' . $where
+            // The first row of each member is the one that counts.
+            . ' ORDER BY s.member_id, (' . $isLive . ') DESC,'
+            . ' CASE WHEN ' . $isLive . ' THEN s.end_date IS NULL ELSE 0 END DESC,'
+            . ' CASE WHEN ' . $isLive . ' THEN s.end_date END DESC, s.id DESC'
+        )->loadObjectList();
+
+        $values    = $this->fieldValues();
+        $codes     = [];
+        $countryAt = array_flip(array_keys(Countries::NAMES));
+        $members   = [];
+        $order     = [];
+
+        foreach ($rows as $r) {
+            $memberId = (int) $r->member_id;
+
+            if (isset($members[$memberId])) {
+                continue;
+            }
+
+            $raw  = trim(preg_replace('/\s+/u', ' ', $values[(int) $r->user_id] ?? '') ?? '');
+            $code = $codes[$raw] ??= Countries::codeFor($raw) ?? '';
+
+            $members[$memberId] = [
+                'member_id'     => $memberId,
+                'user_id'       => (int) $r->user_id,
+                'name'          => (string) $r->name,
+                'username'      => (string) $r->username,
+                'email'         => (string) $r->email,
+                'country_code'  => $code,
+                'country'       => $code !== '' ? Countries::name($code) : $raw,
+                'type_id'       => (int) $r->type_id,
+                'type'          => (string) $r->type,
+                'plan'          => (string) $r->plan,
+                'status'        => (string) $r->status,
+                'member_status' => (string) $r->member_status,
+                'end_date'      => $r->end_date === null ? null : (string) $r->end_date,
+                'created'       => (string) $r->created,
+            ];
+            $order[$memberId]   = [
+                $code !== '' ? 0 : ($raw !== '' ? 1 : 2),
+                $code !== '' ? $countryAt[$code] : 0, // Countries::NAMES is in name order
+                $code !== '' ? '' : mb_strtolower($raw),
+                (int) $r->type_id === 0 ? 1 : 0,
+                mb_strtolower((string) $r->type),
+                (int) $r->type_id,
+                $memberId,
+            ];
+        }
+
+        uksort($members, static fn (int $a, int $b): int => $order[$a] <=> $order[$b]);
+
+        return array_values($members);
+    }
+
+    /**
+     * memberList() counted by country and type. Countries are ordered by total (ties by name), "not given" (empty
+     * `country`) last; unrecognised spellings that differ only in case are one country. `field_found` is false when
+     * no published user field has the configured name.
+     *
+     * @return array{field_found: bool, total: int, types: list<array{id: int, title: string}>, countries: list<array{code: string, country: string, recognised: bool, total: int, by_type: array<int, int>}>}
+     */
+    public function membersByCountryAndType(string $scope = 'current'): array
+    {
+        $members   = $this->memberList($scope);
+        $countries = [];
+        $types     = [];
+
+        foreach ($members as $m) {
+            $key = $m['country_code'] !== '' ? $m['country_code'] : 'raw:' . mb_strtolower($m['country']);
+            $countries[$key] ??= ['code' => $m['country_code'], 'country' => $m['country'], 'recognised' => $m['country_code'] !== '', 'total' => 0, 'by_type' => []];
+            $countries[$key]['total']++;
+            $countries[$key]['by_type'][$m['type_id']] = ($countries[$key]['by_type'][$m['type_id']] ?? 0) + 1;
+            $types[$m['type_id']] = ['id' => $m['type_id'], 'title' => $m['type']];
+        }
+
+        // Stable: equal totals keep the name order of the member list.
+        usort($countries, static fn (array $a, array $b): int => [$a['country'] === '', -$a['total']] <=> [$b['country'] === '', -$b['total']]);
+        usort($types, static fn (array $a, array $b): int => [$a['id'] === 0, mb_strtolower($a['title']), $a['id']] <=> [$b['id'] === 0, mb_strtolower($b['title']), $b['id']]);
+
+        return ['field_found' => $this->countryFieldExists(), 'total' => \count($members), 'types' => $types, 'countries' => $countries];
+    }
+
+    /** @return array<int, string> the country field's value by user id */
+    private function fieldValues(): array
+    {
+        $name = $this->countryField;
+        $rows = $this->db->setQuery(
+            $this->db->createQuery()->select(['v.item_id', 'MIN(v.value)'])
+                ->from($this->db->quoteName('#__fields_values', 'v'))
+                ->join('INNER', $this->db->quoteName('#__fields', 'f'), $this->db->quoteName('f.id') . ' = ' . $this->db->quoteName('v.field_id'))
+                ->where(["f.context = 'com_users.user'", 'f.name = :name', 'f.state = 1'])
+                ->bind(':name', $name)
+                ->group($this->db->quoteName('v.item_id'))
+        )->loadRowList();
+
+        $values = [];
+
+        foreach ($rows as [$userId, $value]) {
+            $values[(int) $userId] = (string) $value;
+        }
+
+        return $values;
+    }
+
+    private function countryFieldExists(): bool
+    {
+        $name = $this->countryField;
+
+        return (int) $this->db->setQuery(
+            $this->db->createQuery()->select('COUNT(*)')
+                ->from($this->db->quoteName('#__fields', 'f'))
+                ->where(["f.context = 'com_users.user'", 'f.name = :name', 'f.state = 1'])
+                ->bind(':name', $name)
+        )->loadResult() > 0;
+    }
+
     // ------------------------------------------------------------------ CSV exports
 
     /**
      * Rows of an export, header first. Dates are UTC (columns ending in _utc); money is a decimal string in the
-     * row's own currency. Large tables are read in pages of 1000 rows.
+     * row's own currency. Large tables are read in pages of 1000 rows. SNAPSHOT_EXPORTS use $scope and not the
+     * range.
      *
      * @return \Generator<int, list<scalar|null>>
      */
-    public function export(string $type, DateRange $range, \DateTimeZone $zone, string $granularity = 'month'): \Generator
+    public function export(string $type, DateRange $range, \DateTimeZone $zone, string $granularity = 'month', string $scope = 'current'): \Generator
     {
         switch ($type) {
             case 'revenue':
@@ -454,6 +619,32 @@ final class ReportService
 
                 foreach ($this->donationsByPeriod($range, $zone, $granularity) as $r) {
                     yield array_values($r);
+                }
+
+                return;
+
+            case 'members-by-country':
+                yield ['country_code', 'country', 'type', 'members'];
+
+                $counts = $this->membersByCountryAndType($scope);
+
+                foreach ($counts['countries'] as $country) {
+                    foreach ($counts['types'] as $memberType) {
+                        $members = $country['by_type'][$memberType['id']] ?? 0;
+
+                        if ($members > 0) {
+                            yield [$country['code'], $country['country'], $memberType['title'], $members];
+                        }
+                    }
+                }
+
+                return;
+
+            case 'member-list':
+                yield ['member_id', 'user_id', 'name', 'username', 'email', 'country_code', 'country', 'type', 'plan', 'subscription_status', 'member_status', 'end_utc', 'member_since_utc'];
+
+                foreach ($this->memberList($scope) as $m) {
+                    yield [$m['member_id'], $m['user_id'], $m['name'], $m['username'], $m['email'], $m['country_code'], $m['country'], $m['type'], $m['plan'], $m['status'], $m['member_status'], $m['end_date'] ?? '', $m['created']];
                 }
 
                 return;

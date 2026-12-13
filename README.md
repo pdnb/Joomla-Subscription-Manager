@@ -4,7 +4,7 @@ A Joomla 6 extension package for memberships, subscription plans, billing, payme
 control. It is built on Joomla's own users, ACL, MVC, database, events, mail and Web Asset Manager, and it does
 not modify Joomla core.
 
-**Status: all 7 phases complete — version 1.8.0** (plan user groups). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
+**Status: all 7 phases complete — version 1.15.0** (see [CHANGELOG](CHANGELOG.md)). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the
 phase plan.
 
 | Phase | Status |
