@@ -29,11 +29,16 @@ final class DonationDomainTest extends TestCase
 
     public function testOnlyTextThePdfCanPrintIsPrintable(): void
     {
-        foreach (['Somchai Jaidee', 'José Müller', 'Renée O’Brien', 'Why?', ''] as $ok) {
+        foreach ([
+            'Somchai Jaidee', 'José Müller', 'Renée O’Brien', 'Why?', '', "99 Road\nSalaya",
+            'สมชาย ใจดี ๙๙', 'Jan Wyszyński', 'Đặng Thị Hương', "Jose\u{0301}", 'Пушкин', 'Ελλάδα',
+            '山田太郎', 'やまだ タロウ ﾀﾛｳ', '서울특별시', '北京市，中关村（１号）', "❤\u{FE0F}", "a\u{200B}b",
+        ] as $ok) {
             self::assertTrue(PdfDocument::isPrintable($ok), $ok);
         }
 
-        foreach (['สมชาย', 'Jan Kowalski ń', '山田', "\xC3\x28"] as $bad) {
+        // Right-to-left and Indic scripts need shaping; emoji and ideographs beyond the BMP have no font.
+        foreach (['محمد', 'שלום', 'नमस्ते', 'বাংলা', 'Hi 😀', '𠮷野', "\u{F700}", "\xC3\x28"] as $bad) {
             self::assertFalse(PdfDocument::isPrintable($bad), $bad);
         }
     }

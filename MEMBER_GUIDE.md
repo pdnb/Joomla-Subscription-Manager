@@ -57,8 +57,9 @@ slip. **My Payments** lists all your payments, including refunds.
 ## Donations
 
 Open the *Donate* page (you need to be logged in). Choose one of the amounts or type your own, in US dollars, then
-give your name, country and address **in English**: they are printed on your receipt. Donors in Thailand also enter
-their 13-digit tax identification number. Press *Donate* and pay on the 2C2P page.
+give your name, country and address: they are printed on your receipt. You can write them in Thai, English or most
+other European, Chinese, Japanese or Korean writing; emoji and Arabic, Hebrew or Indian scripts cannot be printed.
+Donors in Thailand also enter their 13-digit tax identification number. Press *Donate* and pay on the 2C2P page.
 
 Your donation receipt is e-mailed to you as a PDF and can be downloaded from *My Payments*.
 

@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.14.0] - 2026-12-13 (Unicode receipts)
+
+### Added
+- Receipt PDFs print **Thai**, extended Latin (e.g. *Wyszyński*), Greek and Cyrillic with embedded subsets of TH
+  Sarabun New (SIPA, GPL v2+ with font exception) and DejaVu Sans Mono, shipped in the component's `fonts` folder.
+  **Chinese, Japanese and Korean** use the PDF viewer's own Asian fonts (not embedded). See *Text on receipt PDFs* in
+  CONFIGURATION.md.
+- Thai and CJK text without spaces wraps, and Thai vowel and tone marks are positioned.
+
+### Changed
+- The donation form accepts names and addresses in those scripts. It still refuses what cannot be printed (emoji,
+  Arabic, Hebrew, Indic scripts); the two error keys are now `..._NAME_CHARACTERS` and `..._ADDRESS_CHARACTERS`.
+- Text that Windows-1252 covers is drawn as before: such receipts are unchanged.
+- Receipts are generated when they are downloaded or e-mailed, so receipts issued earlier print correctly too.
+- No database change.
+
+### Verified
+- PHPUnit 459 tests, 2849 assertions on PHP 8.5.13 and 8.3.13; PHPStan level 6 clean against Joomla 6.2.2.
+- Real 1.13.0 → 1.14.0 upgrade on Joomla 6.0.3: install test 186/186. Clean install on Joomla 6.2.2: 184/184.
+- Live ACL test on Joomla 6.2.2: 284/284, with mail to a local sink. On Joomla 6.0.3: 272/272, registration sub-steps
+  skipped because that site can send real mail.
+- Sample receipts in all the listed scripts rendered with the PDF engine built into Windows.
+- **Not yet checked**: Adobe Reader, macOS and mobile viewers (the CJK fonts depend on the viewer).
+
 ## [1.13.0] - 2026-12-12 (Donations)
 
 ### Added

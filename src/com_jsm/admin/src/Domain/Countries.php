@@ -11,7 +11,7 @@ namespace Jsm\Component\Jsm\Administrator\Domain;
 
 /**
  * ISO 3166-1 alpha-2 countries with their English names (from CLDR), sorted by name. Every name can be printed
- * by the built-in PDF writer (Windows-1252); a unit test keeps it that way.
+ * by the core fonts of the built-in PDF writer (Windows-1252); a unit test keeps it that way.
  */
 final class Countries
 {

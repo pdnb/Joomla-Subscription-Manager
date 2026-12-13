@@ -29,7 +29,12 @@ final class ReceiptLayoutTest extends TestCase
         $text = '';
 
         foreach ($m[1] as $stream) {
-            $text .= (string) @gzuncompress($stream);
+            $plain = (string) @gzuncompress($stream);
+
+            // Page content only: every operator group of PdfDocument starts with "q"; font files and maps do not.
+            if (str_starts_with($plain, 'q ')) {
+                $text .= $plain;
+            }
         }
 
         return $text;
@@ -104,13 +109,29 @@ final class ReceiptLayoutTest extends TestCase
         }
     }
 
-    public function testCharactersOutsideLatin1PrintAsQuestionMarks(): void
+    public function testNamesOutsideLatin1ArePrinted(): void
     {
-        $r             = self::receipt();
-        $r->payer_name = 'Jan Kowalski-Nowak ń';
-        $c             = self::content(ReceiptLayout::render($r, null, '', ''));
+        $r                    = self::receipt('สถาบันวิจัยประชากรและสังคม 東京大学の研究所');
+        $r->payer_name        = 'สมชาย Wyszyński';
+        $pdf                  = ReceiptLayout::render($r, null, "Университет\n서울대학교", '');
+        $c                    = self::content($pdf);
 
-        self::assertStringContainsString('(Jan Kowalski-Nowak ? \(Member ID: 1530\))', $c);
+        self::assertStringContainsString('( Wyszy) Tj', $c);
+        self::assertStringContainsString('(ski \(Member ID: 1530\)) Tj', $c);
+        self::assertStringNotContainsString('?', $c);
+
+        foreach (['DejaVuSansMono', 'THSarabunNew', 'HeiseiMin-W3', 'HYSMyeongJo-Medium'] as $font) {
+            self::assertStringContainsString($font, $pdf, $font);
+        }
+
+        self::assertStringNotContainsString('STSong', $pdf);
+        self::assertSame(1, preg_match('/startxref\n(\d+)\n%%EOF\n$/', $pdf, $m));
+        self::assertSame('xref', substr($pdf, (int) $m[1], 4));
+        preg_match_all('/^(\d{10}) 00000 n $/m', $pdf, $entries);
+
+        foreach ($entries[1] as $i => $offset) {
+            self::assertStringStartsWith(($i + 1) . ' 0 obj', substr($pdf, (int) $offset, 12));
+        }
     }
 
     public function testReceiptSettingsAreParsedAndClamped(): void

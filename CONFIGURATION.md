@@ -113,6 +113,27 @@ tags, e.g. `{NAME}`, `{PLAN}`, `{END_DATE}`, `{AMOUNT}`, `{LINK}`, `{SITENAME}`.
 Joomla's mail settings (**Global Configuration → Server → Mail**) in the member's language when that language
 is installed, otherwise in the site language.
 
+## Text on receipt PDFs
+
+Membership and donation receipts print these, mixed freely, in names, addresses, plan titles, issuer lines and the
+footer:
+
+| Text | Font |
+|---|---|
+| English and Western European (Windows-1252) | Courier, built into PDF viewers |
+| Thai | TH Sarabun New, embedded |
+| Other Latin (Polish, Czech, Vietnamese ...), Greek, Cyrillic, symbols | DejaVu Sans Mono, embedded |
+| Chinese, Japanese, Korean | The PDF viewer's Asian font, **not embedded** |
+
+Emoji, right-to-left scripts (Arabic, Hebrew), Indic scripts and rare ideographs outside the Basic Multilingual Plane
+print as `?`; the donation form refuses them. A viewer without Asian fonts (some need a language pack) cannot show
+Chinese, Japanese or Korean text. A Japanese name written only in kanji is drawn with the Chinese font, so a few
+characters can look slightly different.
+
+The font files and their licences are in `administrator/components/com_jsm/fonts`. Only the glyphs a receipt uses are
+embedded. If a file is missing or damaged, receipts are still issued and the affected characters print as `?`.
+With PHP's `intl` extension, Thai lines break between words; without it, between syllables.
+
 ## Payment plugins
 
 The package installs and enables **JSM Payment - Bank Transfer**, **JSM Payment - PromptPay QR**, **JSM
