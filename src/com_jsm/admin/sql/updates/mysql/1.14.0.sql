@@ -1,0 +1,2 @@
+-- 1.14.0 prints Thai, other non-Latin-1 and Chinese, Japanese and Korean text on receipt PDFs: no schema change.
+-- The file exists so that #__schemas records 1.14.0 (Joomla updates the schema version even when a file has no queries).

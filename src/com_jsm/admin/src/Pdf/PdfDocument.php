@@ -13,9 +13,14 @@ namespace Jsm\Component\Jsm\Administrator\Pdf;
  * Minimal dependency-free PDF 1.4 writer for A4 portrait documents.
  *
  * Units are millimetres with the origin at the top-left of the page. Text uses the
- * standard core fonts (Helvetica, Courier) with WinAnsiEncoding; characters outside
- * Windows-1252 are replaced by "?". Supports JPEG and non-interlaced 8-bit PNG images
- * (alpha is carried over as a soft mask).
+ * standard core fonts (Helvetica, Courier) with WinAnsiEncoding. Characters outside
+ * Windows-1252 are drawn with other fonts run by run (see TextShaper): embedded subsets of
+ * the fonts shipped with the component, or the viewer's Chinese, Japanese and Korean fonts.
+ * What none of them covers is replaced by "?". Supports JPEG and non-interlaced 8-bit PNG
+ * images (alpha is carried over as a soft mask).
+ *
+ * @phpstan-import-type Run from TextShaper
+ * @phpstan-import-type Glyph from TextShaper
  */
 final class PdfDocument
 {
@@ -25,17 +30,32 @@ final class PdfDocument
     /** Points per millimetre. */
     private const K = 72 / 25.4;
 
-    /** Unicode code points of Windows-1252 bytes 0x80-0x9F (0 = undefined). */
-    private const CP1252_HIGH = [
-        0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
-        0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
+    /**
+     * The viewer fonts used for Chinese, Japanese and Korean (not embedded): font, CMap, character collection,
+     * supplement, font descriptor flags.
+     */
+    private const CID_FONTS = [
+        'zh' => ['STSong-Light', 'UniGB-UCS2-H', 'GB1', 2, 6],
+        'ja' => ['HeiseiMin-W3', 'UniJIS-UCS2-H', 'Japan1', 2, 6],
+        'ko' => ['HYSMyeongJo-Medium', 'UniKS-UCS2-H', 'Korea1', 1, 6],
     ];
 
     /** @var list<string> page content streams (uncompressed) */
     private array $pages = [];
 
-    /** @var array<string, string> PDF BaseFont => resource name */
+    /** @var array<string, string> core BaseFont, "ttf:<file>" or "cid:<language>" => resource name */
     private array $fonts = [];
+
+    /** @var array<string, array{font: TrueTypeFont, glyphs: array<int, Glyph>}> resource key => glyphs used */
+    private array $embedded = [];
+
+    /** @var array<string, array<int, string>> resource key => code point => character, for the CID fonts */
+    private array $cidUsed = [];
+
+    /** @var array<string, true> wrapped lines of Japanese paragraphs, which may hold no kana themselves */
+    private array $japanese = [];
+
+    private readonly TextShaper $shaper;
 
     /** @var array<string, array<string, mixed>> md5 => image info */
     private array $images = [];
@@ -49,8 +69,10 @@ final class PdfDocument
     private string $title     = '';
     private string $author    = '';
 
-    public function __construct(private readonly bool $compress = true)
+    /** @param string|null $fontDir where the TrueType fonts are; the component's "fonts" folder by default */
+    public function __construct(private readonly bool $compress = true, ?string $fontDir = null)
     {
+        $this->shaper = new TextShaper($fontDir);
         $this->setFont('Helvetica', '', 10);
     }
 
@@ -120,29 +142,31 @@ final class PdfDocument
     }
 
     /** Whether every character of the text can be printed, i.e. none of it would come out as "?". */
-    public static function isPrintable(string $utf8): bool
+    public static function isPrintable(string $utf8, ?string $fontDir = null): bool
     {
-        if (!preg_match('//u', $utf8)) {
-            return false;
-        }
-
-        foreach (preg_split('//u', $utf8, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $ch) {
-            if ($ch !== '?' && self::encode($ch) === '?') {
-                return false;
-            }
-        }
-
-        return true;
+        return (new TextShaper($fontDir))->canPrint($utf8);
     }
 
     /** Width of the UTF-8 string in mm using the current font and size. */
     public function stringWidth(string $utf8): float
     {
         $widths = FontMetrics::widths($this->baseFont);
-        $sum    = 0;
+        $sum    = 0.0;
 
-        foreach (str_split(self::encode($utf8)) as $ch) {
-            $sum += $widths[\ord($ch)];
+        foreach ($this->shaper->shape($utf8, $this->style()) as $run) {
+            if ($run['kind'] === 'core') {
+                foreach (str_split($run['bytes']) as $ch) {
+                    $sum += $widths[\ord($ch)];
+                }
+
+                continue;
+            }
+
+            $scale = $run['kind'] === 'ttf' ? $run['scale'] * $run['stretch'] : 1.0;
+
+            foreach ($run['glyphs'] as $glyph) {
+                $sum += $glyph['mark'] ? 0 : $glyph['width'] * $scale;
+            }
         }
 
         return $sum / 1000 * $this->fontSize / self::K;
@@ -152,17 +176,20 @@ final class PdfDocument
     public function text(float $x, float $y, string $s): void
     {
         $this->ensurePage();
-        $this->emit(sprintf(
-            'q %s rg BT /%s %s Tf %s %s Td (%s) Tj ET Q',
-            $this->textColor,
-            $this->fonts[$this->baseFont],
-            $this->n($this->fontSize),
-            $this->n($x * self::K),
-            $this->n((self::PAGE_HEIGHT - $y) * self::K),
-            $this->escape(self::encode($s)),
-        ));
-    }
+        $runs     = $this->shaper->shape($s, $this->style(), isset($this->japanese[$s])) ?: [['kind' => 'core', 'bytes' => '']];
+        $position = sprintf('%s %s Td ', $this->n($x * self::K), $this->n((self::PAGE_HEIGHT - $y) * self::K));
+        $ops      = '';
+        $selected = '';
 
+        foreach ($runs as $i => $run) {
+            [$resource, $size, $show] = $this->showRun($run);
+            $select                   = sprintf('/%s %s Tf ', $resource, $this->n($size));
+            $ops                     .= ($select === $selected ? '' : $select) . ($i === 0 ? $position : '') . $show . ' ';
+            $selected                 = $select;
+        }
+
+        $this->emit(sprintf('q %s rg BT %sET Q', $this->textColor, $ops));
+    }
     /**
      * Draws a box with the text vertically centred. No inner padding is applied:
      * "L" starts at $x, "R" ends exactly at $x + $w.
@@ -214,56 +241,72 @@ final class PdfDocument
     }
 
     /**
-     * Splits text into lines that fit $w mm (without drawing).
+     * Splits text into lines that fit $w mm (without drawing). Lines end at spaces; Thai, Chinese, Japanese
+     * and Korean text may also be cut between words or characters.
      *
      * @return list<string>
      */
     public function wrap(string $s, float $w): array
     {
+        if (!preg_match('//u', $s)) {
+            $s = (string) mb_convert_encoding($s, 'UTF-8', 'UTF-8');
+        }
+
         $lines = [];
 
         foreach (preg_split('/\r\n|\r|\n/', $s) ?: [''] as $paragraph) {
+            $first   = \count($lines);
             $current = '';
 
             foreach (preg_split('/ +/', $paragraph, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
-                $candidate = $current === '' ? $word : $current . ' ' . $word;
+                foreach (LineBreaker::segments($word) as $i => $segment) {
+                    $candidate = $current === '' ? $segment : $current . ($i === 0 ? ' ' : '') . $segment;
 
-                if ($this->stringWidth($candidate) <= $w) {
-                    $current = $candidate;
-                    continue;
-                }
+                    if ($this->stringWidth($candidate) <= $w) {
+                        $current = $candidate;
+                        continue;
+                    }
 
-                if ($current !== '') {
-                    $lines[] = $current;
-                    $current = '';
-                }
+                    if ($current !== '') {
+                        $lines[] = $current;
+                    }
 
-                // The word alone may still be too wide: break it by characters.
-                while ($this->stringWidth($word) > $w) {
-                    $chars = preg_split('//u', $word, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-                    $piece = '';
+                    // The piece alone may still be too wide: break it by characters.
+                    while ($this->stringWidth($segment) > $w) {
+                        $clusters = LineBreaker::clusters($segment);
+                        $piece    = '';
+                        $taken    = 0;
 
-                    foreach ($chars as $i => $ch) {
-                        if ($piece !== '' && $this->stringWidth($piece . $ch) > $w) {
+                        foreach ($clusters as $cluster) {
+                            if ($piece !== '' && $this->stringWidth($piece . $cluster) > $w) {
+                                break;
+                            }
+
+                            $piece .= $cluster;
+                            $taken++;
+                        }
+
+                        if ($taken === \count($clusters)) {
                             break;
                         }
 
-                        $piece .= $ch;
+                        $lines[] = $piece;
+                        $segment = implode('', \array_slice($clusters, $taken));
                     }
 
-                    $lines[] = $piece;
-                    $word    = implode('', \array_slice($chars, mb_strlen($piece)));
+                    $current = $segment;
                 }
-
-                $current = $word;
             }
 
             $lines[] = $current;
+
+            if (TextShaper::hasKana($paragraph)) {
+                $this->japanese += array_fill_keys(\array_slice($lines, $first), true);
+            }
         }
 
         return $lines;
     }
-
     public function line(float $x1, float $y1, float $x2, float $y2): void
     {
         $this->ensurePage();
@@ -343,10 +386,18 @@ final class PdfDocument
         $fontRes = '';
         $imgRes  = '';
 
-        foreach ($this->fonts as $base => $name) {
-            $id           = $next++;
-            $objects[$id] = sprintf('<< /Type /Font /Subtype /Type1 /BaseFont /%s /Encoding /WinAnsiEncoding >>', $base);
-            $fontRes     .= sprintf('/%s %d 0 R ', $name, $id);
+        foreach ($this->fonts as $key => $name) {
+            $id = $next++;
+
+            if (isset($this->embedded[$key])) {
+                $this->embeddedFont($objects, $id, $next, substr($key, 4));
+            } elseif (isset($this->cidUsed[$key])) {
+                $this->cidFont($objects, $id, $next, substr($key, 4));
+            } else {
+                $objects[$id] = sprintf('<< /Type /Font /Subtype /Type1 /BaseFont /%s /Encoding /WinAnsiEncoding >>', $key);
+            }
+
+            $fontRes .= sprintf('/%s %d 0 R ', $name, $id);
         }
 
         foreach ($this->images as $info) {
@@ -406,8 +457,8 @@ final class PdfDocument
         $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
         $objects[2] = sprintf('<< /Type /Pages /Kids [%s] /Count %d >>', implode(' ', $kids), \count($kids));
         $objects[3] = '<< /Producer (JSM)'
-            . ($this->title !== '' ? ' /Title (' . $this->escape(self::encode($this->title)) . ')' : '')
-            . ($this->author !== '' ? ' /Author (' . $this->escape(self::encode($this->author)) . ')' : '')
+            . ($this->title !== '' ? ' /Title ' . $this->infoString($this->title) : '')
+            . ($this->author !== '' ? ' /Author ' . $this->infoString($this->author) : '')
             . ' >>';
         ksort($objects);
 
@@ -473,29 +524,213 @@ final class PdfDocument
         return strtr($s, ['\\' => '\\\\', '(' => '\\(', ')' => '\\)', "\r" => '\\r', "\n" => '\\n']);
     }
 
-    /** UTF-8 to Windows-1252 bytes; unrepresentable characters become "?", control chars a space. */
-    private static function encode(string $utf8): string
+    /** "B" or "I" as far as the fallback fonts care (bold wins). */
+    private function style(): string
     {
-        if (!preg_match('//u', $utf8)) {
-            $utf8 = mb_convert_encoding($utf8, 'UTF-8', 'UTF-8');
+        return str_contains($this->baseFont, 'Bold') ? 'B' : (str_contains($this->baseFont, 'Oblique') ? 'I' : '');
+    }
+
+    /**
+     * Registers what one run needs.
+     *
+     * @param Run $run
+     *
+     * @return array{string, float, string} font resource, size in points, text showing operators
+     */
+    private function showRun(array $run): array
+    {
+        if ($run['kind'] === 'core') {
+            return [$this->fonts[$this->baseFont], $this->fontSize, '(' . $this->escape($run['bytes']) . ') Tj'];
         }
 
-        $out = '';
+        if ($run['kind'] === 'cid') {
+            $key = 'cid:' . $run['collection'];
+            $hex = '';
 
-        foreach (preg_split('//u', $utf8, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $ch) {
-            $cp = mb_ord($ch, 'UTF-8');
+            foreach ($run['glyphs'] as $glyph) {
+                $this->cidUsed[$key][$glyph['id']] = $glyph['text'];
+                $hex                              .= sprintf('%04X', $glyph['id']);
+            }
 
-            if ($cp < 0x20 || $cp === 0x7F) {
-                $out .= ' ';
-            } elseif ($cp < 0x80 || ($cp >= 0xA0 && $cp <= 0xFF)) {
-                $out .= \chr($cp);
+            $show = '<' . $hex . '> Tj';
+
+            // The viewer's fonts have no bold face of their own: thicken the outline instead.
+            if ($this->style() === 'B') {
+                $show = sprintf('2 Tr %s RG %s w %s 0 Tr', $this->textColor, $this->n($this->fontSize * 0.025), $show);
+            }
+
+            return [$this->fonts[$key] ??= 'F' . (\count($this->fonts) + 1), $this->fontSize, $show];
+        }
+
+        $key   = 'ttf:' . $run['file'];
+        $parts = [];
+        $hex   = '';
+
+        $this->embedded[$key] ??= ['font' => $run['font'], 'glyphs' => []];
+
+        foreach ($run['glyphs'] as $glyph) {
+            $this->embedded[$key]['glyphs'][$glyph['id']] ??= $glyph;
+
+            if ($glyph['mark']) {
+                // Zero advance in the PDF: step back over the letter, draw, step forward again.
+                $parts[] = ($hex === '' ? '' : '<' . $hex . '> ') . sprintf('%d <%04X> %d', $glyph['width'], $glyph['id'], -$glyph['width']);
+                $hex     = '';
             } else {
-                $idx  = array_search($cp, self::CP1252_HIGH, true);
-                $out .= $idx === false ? '?' : \chr(0x80 + $idx);
+                $hex .= sprintf('%04X', $glyph['id']);
             }
         }
 
-        return $out;
+        if ($parts === []) {
+            $show = '<' . $hex . '> Tj';
+        } else {
+            $show = '[' . implode(' ', $parts) . ($hex === '' ? '' : ' <' . $hex . '>') . '] TJ';
+        }
+
+        if ($run['stretch'] !== 1.0) {
+            $show = sprintf('%s Tz %s 100 Tz', $this->n($run['stretch'] * 100), $show);
+        }
+
+        if ($run['actual'] !== null) {
+            $show = sprintf('/Span << /ActualText <FEFF%s> >> BDC %s EMC', $this->utf16($run['actual']), $show);
+        }
+
+        return [$this->fonts[$key] ??= 'F' . (\count($this->fonts) + 1), $this->fontSize * $run['scale'], $show];
+    }
+
+    /**
+     * A TrueType subset as a Type0 font addressed by glyph id.
+     *
+     * @param array<int, string> $objects
+     */
+    private function embeddedFont(array &$objects, int $id, int &$next, string $file): void
+    {
+        ['font' => $font, 'glyphs' => $glyphs] = $this->embedded['ttf:' . $file];
+        ksort($glyphs);
+
+        $widths = '';
+        $text   = [];
+
+        foreach ($glyphs as $glyphId => $glyph) {
+            $widths        .= sprintf('%d [%d] ', $glyphId, $glyph['mark'] ? 0 : $glyph['width']);
+            $text[$glyphId] = $glyph['text'];
+        }
+
+        // A subset is named with six capitals that differ from those of other subsets.
+        $tag     = substr(strtr(md5(implode(',', array_keys($glyphs))), '0123456789abcdef', 'ABCDEFGHIJKLMNOP'), 0, 6);
+        $name    = $tag . '+' . pathinfo($file, PATHINFO_FILENAME);
+        $program = $font->subset(array_keys($glyphs));
+        $metrics = $font->metrics();
+        $mono    = str_contains($file, 'Mono');
+
+        $descendant = $next++;
+        $descriptor = $next++;
+        $fontFile   = $next++;
+        $toUnicode  = $next++;
+
+        $objects[$id] = sprintf(
+            '<< /Type /Font /Subtype /Type0 /BaseFont /%s /Encoding /Identity-H /DescendantFonts [%d 0 R] /ToUnicode %d 0 R >>',
+            $name,
+            $descendant,
+            $toUnicode,
+        );
+        $objects[$descendant] = sprintf(
+            '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /%s /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>'
+            . ' /FontDescriptor %d 0 R /CIDToGIDMap /Identity /DW 1000 /W [%s] >>',
+            $name,
+            $descriptor,
+            rtrim($widths),
+        );
+        $objects[$descriptor] = sprintf(
+            '<< /Type /FontDescriptor /FontName /%s /Flags %d /FontBBox [%s] /ItalicAngle %s /Ascent %d /Descent %d /CapHeight %d /StemV %d /FontFile2 %d 0 R >>',
+            $name,
+            4 + ($mono ? 1 : 0) + ($metrics['italicAngle'] !== 0.0 ? 64 : 0),
+            implode(' ', $metrics['bbox']),
+            $this->n($metrics['italicAngle']),
+            $metrics['ascent'],
+            $metrics['descent'],
+            $metrics['capHeight'],
+            str_contains($file, 'Bold') ? 120 : 80,
+            $fontFile,
+        );
+        $objects[$fontFile]  = $this->stream('/Length1 ' . \strlen($program), $program, true);
+        $objects[$toUnicode] = $this->stream('', $this->toUnicode($text), true);
+    }
+
+    /**
+     * A CID font of the viewer, addressed by Unicode code (UCS-2) through a predefined CMap.
+     *
+     * @param array<int, string> $objects
+     */
+    private function cidFont(array &$objects, int $id, int &$next, string $language): void
+    {
+        [$font, $cmap, $ordering, $supplement, $flags] = self::CID_FONTS[$language];
+
+        $text = $this->cidUsed['cid:' . $language];
+        ksort($text);
+
+        $descendant = $next++;
+        $descriptor = $next++;
+        $toUnicode  = $next++;
+
+        $objects[$id] = sprintf(
+            '<< /Type /Font /Subtype /Type0 /BaseFont /%s-%s /Encoding /%s /DescendantFonts [%d 0 R] /ToUnicode %d 0 R >>',
+            $font,
+            $cmap,
+            $cmap,
+            $descendant,
+            $toUnicode,
+        );
+        // Japan1 CIDs 231-632 are the half-width forms.
+        $objects[$descendant] = sprintf(
+            '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /%s /CIDSystemInfo << /Registry (Adobe) /Ordering (%s) /Supplement %d >>'
+            . ' /FontDescriptor %d 0 R /DW 1000%s >>',
+            $font,
+            $ordering,
+            $supplement,
+            $descriptor,
+            $language === 'ja' ? ' /W [231 632 500]' : '',
+        );
+        $objects[$descriptor] = sprintf(
+            '<< /Type /FontDescriptor /FontName /%s /Flags %d /FontBBox [-100 -200 1100 900] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >>',
+            $font,
+            $flags,
+        );
+        $objects[$toUnicode] = $this->stream('', $this->toUnicode($text), true);
+    }
+
+    /** @param array<int, string> $text character code => the characters it stands for */
+    private function toUnicode(array $text): string
+    {
+        $blocks = '';
+
+        foreach (array_chunk($text, 100, true) as $chunk) {
+            $blocks .= \count($chunk) . " beginbfchar\n";
+
+            foreach ($chunk as $code => $chars) {
+                $blocks .= sprintf("<%04X> <%s>\n", $code, $this->utf16($chars));
+            }
+
+            $blocks .= "endbfchar\n";
+        }
+
+        return "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+            . "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+            . "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
+            . "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+            . $blocks
+            . "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend";
+    }
+
+    /** UTF-16BE as hex digits. */
+    private function utf16(string $utf8): string
+    {
+        return strtoupper(bin2hex((string) mb_convert_encoding($utf8, 'UTF-16BE', 'UTF-8')));
+    }
+
+    /** A document information string: plain ASCII as is, anything else as UTF-16BE with a byte order mark. */
+    private function infoString(string $s): string
+    {
+        return preg_match('/^[\x20-\x7E]*$/', $s) === 1 ? '(' . $this->escape($s) . ')' : '<FEFF' . $this->utf16($s) . '>';
     }
 
     /** @return array<string, mixed> */

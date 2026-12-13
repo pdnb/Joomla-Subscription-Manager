@@ -48,7 +48,7 @@ class HtmlView extends MemberPage
         $country    = $services->receipts()->fieldValue($this->buyer->userId, $services->settings()->fieldCountry);
         $this->data = array_merge([
             'amount'  => '',
-            // Receipts are printed in English: a name in another script is left for the donor to type.
+            // A name the receipt cannot print (emoji, right-to-left script ...) is left for the donor to type.
             'name'    => PdfDocument::isPrintable($name) ? $name : '',
             'country' => Countries::codeFor($country) ?? '',
             'tax_id'  => '',

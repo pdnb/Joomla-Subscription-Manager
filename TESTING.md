@@ -12,6 +12,15 @@ The integration tests create and drop the MySQL database named in `JSM_TEST_DB_N
 For safety, that name **must end in `_test`**. The tests load the real `install.mysql.utf8.sql` and use a
 minimal `jt_users`, `jt_categories` (nested set), `jt_content`, `jt_menu`, `jt_modules` and `jt_viewlevels` stand-in. If MySQL can't be reached, they are skipped.
 
+## 1.14.0 coverage (Unicode receipts)
+
+* `tests/Unit/PdfDocumentTest.php`: Latin-1 documents embed nothing; per-run fallback; font subset checksum; Thai mark
+  variants and `ActualText` for sara am; CID font choice; mixed widths; Thai and Chinese wrapping; document
+  information; missing and damaged fonts.
+* `tests/Unit/DonationDomainTest.php` (what is printable), `ReceiptLayoutTest.php` (a mixed-script receipt).
+* `tests/Install/install-test.php` checks that the font files are installed (not yet run for 1.14.0).
+* Placement of Thai marks can only be judged by eye: after touching `TextShaper`, render a receipt and look at it.
+
 ## 1.13.0 coverage (donations)
 
 * `tests/Unit/DonationDomainTest.php`: Thai tax ID check digit, printable text, countries, limits, options, receipt layout.

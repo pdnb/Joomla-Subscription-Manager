@@ -6,6 +6,7 @@ namespace Jsm\Tests\Unit;
 
 use Jsm\Component\Jsm\Administrator\Pdf\FontMetrics;
 use Jsm\Component\Jsm\Administrator\Pdf\PdfDocument;
+use Jsm\Component\Jsm\Administrator\Pdf\TrueTypeFont;
 use PHPUnit\Framework\TestCase;
 
 final class PdfDocumentTest extends TestCase
@@ -138,16 +139,252 @@ final class PdfDocumentTest extends TestCase
     public function testWinAnsiEncoding(): void
     {
         $pdf = new PdfDocument(compress: false);
-        $pdf->text(10, 10, 'Wyszyński café € –');
+        $pdf->text(10, 10, 'café € –');
         $out = $pdf->output();
 
-        self::assertStringContainsString("(Wyszy?ski caf\xE9 \x80 \x96)", $out);
+        self::assertStringContainsString("(caf\xE9 \x80 \x96)", $out);
     }
 
     public function testEncodingIsReflectedInWidth(): void
     {
         $pdf = new PdfDocument();
-        self::assertEqualsWithDelta($pdf->stringWidth('Wyszy?ski'), $pdf->stringWidth('Wyszyński'), 1e-9);
+        self::assertEqualsWithDelta($pdf->stringWidth('a?b'), $pdf->stringWidth('a😀b'), 1e-9);
+    }
+
+    public function testLatinOneDocumentEmbedsNothing(): void
+    {
+        $pdf = new PdfDocument(compress: false);
+        $pdf->setTitle('Receipt 000001');
+        $pdf->setFont('Courier', 'B', 10);
+        $pdf->text(10, 10, 'José Müller – €5 “quoted”');
+        $out = $pdf->output();
+
+        foreach (['/Type0', '/FontFile2', '/ToUnicode', 'Tz', 'ActualText'] as $absent) {
+            self::assertStringNotContainsString($absent, $out, $absent);
+        }
+
+        self::assertStringContainsString('/Title (Receipt 000001)', $out);
+        self::assertLessThan(1500, \strlen($out));
+    }
+
+    public function testOtherCharactersFallBackRunByRun(): void
+    {
+        $pdf = new PdfDocument(compress: false);
+        $pdf->setFont('Courier', '', 10);
+        $pdf->text(10, 10, 'Wyszyński Ж');
+        $out = $pdf->output();
+
+        // Latin-1 stays in Courier; only the two other letters use the embedded font, once.
+        self::assertStringContainsString('(Wyszy) Tj', $out);
+        self::assertStringContainsString('(ski ) Tj', $out);
+        self::assertSame(1, preg_match_all('/\/Subtype \/CIDFontType2 \/BaseFont \/[A-P]{6}\+DejaVuSansMono /', $out));
+        self::assertStringContainsString('/Encoding /Identity-H', $out);
+        self::assertStringNotContainsString('THSarabunNew', $out);
+        self::assertSame(['ń', 'Ж'], self::sorted(self::mappedText($out)));
+    }
+
+    public function testEmbeddedFontIsAValidSubset(): void
+    {
+        $pdf = new PdfDocument(compress: false);
+        $pdf->text(10, 10, 'ń Đ');
+        $out = $pdf->output();
+
+        self::assertSame(1, preg_match('/<< \/Length1 (\d+) \/Length \1 >>\nstream\n/', $out, $m, PREG_OFFSET_CAPTURE));
+        $program = substr($out, $m[0][1] + \strlen($m[0][0]), (int) $m[1][0]);
+        self::assertLessThan(60_000, \strlen($program), 'the whole font has 335 kB');
+
+        $dir = self::temporaryDirectory();
+        file_put_contents($dir . '/subset.ttf', $program);
+
+        // The whole-file checksum of a well-formed font.
+        $sum = 0;
+
+        foreach (str_split($program, 4) as $word) {
+            $sum = ($sum + unpack('N', str_pad($word, 4, "\0"))[1]) & 0xFFFFFFFF;
+        }
+
+        self::assertSame(0xB1B0AFBA, $sum);
+
+        // A composite glyph keeps the glyphs it is drawn from.
+        $full = TrueTypeFont::load(\dirname(__DIR__, 2) . '/src/com_jsm/admin/fonts/DejaVuSansMono.ttf');
+        self::assertNotNull($full);
+        $subset = $full->subset([$full->glyph(0x0144)]);
+        self::assertGreaterThan(\strlen($full->subset([])) + 100, \strlen($subset));
+        unlink($dir . '/subset.ttf');
+        rmdir($dir);
+    }
+
+    public function testThaiUsesPositionedMarksAndKeepsTheTextSearchable(): void
+    {
+        $pdf = new PdfDocument(compress: false);
+        $pdf->setFont('Courier', '', 10);
+        $pdf->text(10, 10, 'ป่า ญุ ก่ กี่');
+        $out = $pdf->output();
+
+        self::assertStringContainsString('+THSarabunNew ', $out);
+        self::assertStringContainsString('13 Tf', $out, 'Thai is set larger than Courier');
+        $text = self::mappedText($out);
+        self::assertSame(self::sorted(['ป', '่', 'า', 'ญ', 'ุ', 'ก', 'ี']), self::sorted(array_values(array_unique($text))));
+        // Three glyphs stand for mai ek: above an ascender, low over a plain consonant, high above a vowel.
+        self::assertCount(3, array_keys($text, '่', true));
+        self::assertStringNotContainsString('ActualText', $out);
+    }
+
+    public function testSaraAmIsSplitAroundTheToneMark(): void
+    {
+        $pdf = new PdfDocument(compress: false);
+        $pdf->text(10, 10, 'น้ำ');
+        $out = $pdf->output();
+
+        self::assertStringContainsString('/Span << /ActualText <FEFF0E190E490E33> >> BDC', $out);
+        self::assertSame(self::sorted(['น', 'ํ', '้', 'า']), self::sorted(self::mappedText($out)));
+    }
+
+    public function testChineseJapaneseAndKoreanUseViewerFonts(): void
+    {
+        $pdf = new PdfDocument(compress: false);
+        $pdf->text(10, 10, '北京');
+        $pdf->text(10, 20, '東京の山');
+        $pdf->text(10, 30, '서울 1');
+        $out = $pdf->output();
+
+        foreach (['STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1)', 'HeiseiMin-W3 /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1)', 'HYSMyeongJo-Medium /CIDSystemInfo << /Registry (Adobe) /Ordering (Korea1)'] as $font) {
+            self::assertStringContainsString('/BaseFont /' . $font, $out);
+        }
+
+        self::assertStringContainsString('<53174EAC> Tj', $out, 'UCS-2 codes');
+        self::assertStringContainsString('<67714EAC306E5C71> Tj', $out, 'ideographs of a Japanese string use the Japanese font');
+        self::assertStringNotContainsString('/FontFile', $out);
+        self::assertContains('서', self::mappedText($out));
+    }
+
+    public function testWrappedJapaneseLinesKeepTheJapaneseFont(): void
+    {
+        $pdf = new PdfDocument(compress: false);
+        $pdf->multiCell(10, 10, 16, 5, '東京都千代田区丸の内');
+        $out = $pdf->output();
+
+        self::assertStringContainsString('UniJIS-UCS2-H', $out);
+        self::assertStringNotContainsString('UniGB-UCS2-H', $out);
+    }
+
+    public function testWidthsOfMixedText(): void
+    {
+        $pdf = new PdfDocument(compress: false);
+        $pdf->setFont('Courier', '', 10);
+
+        // A DejaVu letter and a Courier letter are equally wide; an ideograph is one em.
+        self::assertEqualsWithDelta($pdf->stringWidth('abcd'), $pdf->stringWidth('abńŁ'), 0.02);
+        self::assertEqualsWithDelta(10 / self::K + $pdf->stringWidth('a'), $pdf->stringWidth('中a'), 1e-9);
+        self::assertEqualsWithDelta(5 / self::K, $pdf->stringWidth('ｱ'), 1e-9);
+        // Thai marks take no width, nor do combining accents that cannot be composed.
+        self::assertEqualsWithDelta($pdf->stringWidth('กก'), $pdf->stringWidth('กี่ก้'), 1e-9);
+        self::assertEqualsWithDelta($pdf->stringWidth('x'), $pdf->stringWidth("x\u{0304}"), 1e-9);
+
+        $pdf->cell(40, 50, 100, 8, 'ab ไทย 中', 'R');
+        self::assertSame(1, preg_match('/([\d.]+) [\d.]+ Td \(ab \) Tj/', $pdf->output(), $m));
+        self::assertEqualsWithDelta((140 - $pdf->stringWidth('ab ไทย 中')) * self::K, (float) $m[1], 0.01);
+    }
+
+    public function testThaiWithoutSpacesIsWrappedBetweenSyllables(): void
+    {
+        $pdf = new PdfDocument();
+        $pdf->setFont('Courier', '', 10);
+        $text  = str_repeat('สถาบันวิจัยประชากรและสังคมน้ำใจที่ตั้งอยู่', 3);
+        $lines = $pdf->wrap($text, 40);
+
+        self::assertGreaterThan(3, \count($lines));
+        self::assertSame($text, implode('', $lines));
+
+        foreach ($lines as $line) {
+            self::assertLessThanOrEqual(40.0, $pdf->stringWidth($line));
+            self::assertDoesNotMatchRegularExpression('/^[\p{M}ะาำๅๆ]/u', $line);
+            self::assertDoesNotMatchRegularExpression('/[เแโใไั]$/u', $line);
+        }
+    }
+
+    public function testChineseIsWrappedWithoutLeadingPunctuation(): void
+    {
+        $pdf = new PdfDocument();
+        $pdf->setFont('Courier', '', 10);
+        $text  = str_repeat('北京大学，社会学系。', 6);
+        $lines = $pdf->wrap('Address: ' . $text, 37);
+
+        self::assertGreaterThan(2, \count($lines));
+        self::assertSame('Address: ' . $text, implode('', $lines));
+        self::assertStringStartsWith('Address: 北', $lines[0], 'the line is filled, not broken before the first ideograph');
+
+        foreach ($lines as $line) {
+            self::assertLessThanOrEqual(37.0, $pdf->stringWidth($line));
+            self::assertDoesNotMatchRegularExpression('/^[，。]/u', $line);
+        }
+    }
+
+    public function testUnicodeDocumentInformation(): void
+    {
+        $pdf = new PdfDocument();
+        $pdf->setTitle('ใบเสร็จ');
+        $pdf->setAuthor('José');
+        $out = $pdf->output();
+
+        self::assertStringContainsString('/Title <FEFF0E430E1A0E400E2A0E230E470E08>', $out);
+        self::assertStringContainsString('/Author <FEFF004A006F007300E9>', $out);
+    }
+
+    public function testMissingOrDamagedFontsPrintQuestionMarks(): void
+    {
+        $dir  = self::temporaryDirectory();
+        $font = (string) file_get_contents(\dirname(__DIR__, 2) . '/src/com_jsm/admin/fonts/THSarabunNew.ttf');
+        file_put_contents($dir . '/THSarabunNew.ttf', substr($font, 0, 5000));
+        file_put_contents($dir . '/DejaVuSansMono.ttf', 'not a font');
+
+        $pdf = new PdfDocument(compress: false, fontDir: $dir);
+        $pdf->setFont('Courier', 'B', 10);
+        $pdf->multiCell(10, 10, 100, 5, 'ab ไทย ń 中');
+        $out = $pdf->output();
+
+        self::assertStringContainsString('(ab ??? ? ) Tj', $out);
+        self::assertStringNotContainsString('/FontFile2', $out);
+        self::assertStringContainsString('STSong-Light', $out, 'viewer fonts need no file');
+        self::assertFalse(PdfDocument::isPrintable('ไทย', $dir));
+        self::assertFalse(PdfDocument::isPrintable('ń', $dir . '/nowhere'));
+        self::assertTrue(PdfDocument::isPrintable('café 中', $dir));
+
+        array_map(unlink(...), glob($dir . '/*') ?: []);
+        rmdir($dir);
+    }
+
+    private static function temporaryDirectory(): string
+    {
+        $dir = sys_get_temp_dir() . '/jsm-fonts-' . bin2hex(random_bytes(6));
+        mkdir($dir);
+
+        return $dir;
+    }
+
+    /**
+     * What the ToUnicode maps of an uncompressed document say its glyphs stand for.
+     *
+     * @return list<string>
+     */
+    private static function mappedText(string $pdf): array
+    {
+        preg_match_all('/beginbfchar\n(.*?)endbfchar/s', $pdf, $blocks);
+        preg_match_all('/<[0-9A-F]{4}> <([0-9A-F]+)>/', implode('', $blocks[1]), $entries);
+
+        return array_map(static fn (string $hex): string => (string) mb_convert_encoding((string) hex2bin($hex), 'UTF-8', 'UTF-16BE'), $entries[1]);
+    }
+
+    /**
+     * @param list<string> $items
+     *
+     * @return list<string>
+     */
+    private static function sorted(array $items): array
+    {
+        sort($items);
+
+        return $items;
     }
 
     public function testGraphicsOperators(): void

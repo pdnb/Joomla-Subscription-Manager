@@ -165,7 +165,7 @@ final class DonationService
     }
 
     /**
-     * Everything a receipt prints must be Latin text: the PDF fonts have no Thai glyphs.
+     * Everything typed for the receipt must be text the PDF writer can print (see PdfDocument::isPrintable()).
      *
      * @param list<string> $methods
      * @return array{amount: Money, name: string, country: string, tax_id: string, address: string}
@@ -189,7 +189,7 @@ final class DonationService
         if ($name === '' || mb_strlen($name) > 255) {
             $errors['name'] = 'COM_JSM_ERROR_DONATION_NAME';
         } elseif (!PdfDocument::isPrintable($name)) {
-            $errors['name'] = 'COM_JSM_ERROR_DONATION_NAME_LATIN';
+            $errors['name'] = 'COM_JSM_ERROR_DONATION_NAME_CHARACTERS';
         }
 
         $country = strtoupper(trim($input->country));
@@ -223,7 +223,7 @@ final class DonationService
         if ($lines === [] || \count($lines) > self::MAX_ADDRESS_LINES || mb_strlen($address) > 500) {
             $errors['address'] = 'COM_JSM_ERROR_DONATION_ADDRESS';
         } elseif (!PdfDocument::isPrintable(implode(' ', $lines))) {
-            $errors['address'] = 'COM_JSM_ERROR_DONATION_ADDRESS_LATIN';
+            $errors['address'] = 'COM_JSM_ERROR_DONATION_ADDRESS_CHARACTERS';
         }
 
         if (!\in_array($input->method, $methods, true)) {

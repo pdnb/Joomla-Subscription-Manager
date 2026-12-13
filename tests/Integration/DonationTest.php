@@ -213,9 +213,9 @@ final class DonationTest extends PaymentTestCase
             self::assertSame(['amount' => 'COM_JSM_ERROR_DONATION_AMOUNT'], $this->refused(self::input($amount)), $amount);
         }
 
-        self::assertSame(['name' => 'COM_JSM_ERROR_DONATION_NAME_LATIN'], $this->refused(self::input(name: 'สมชาย ใจดี')));
+        self::assertSame(['name' => 'COM_JSM_ERROR_DONATION_NAME_CHARACTERS'], $this->refused(self::input(name: 'محمد علي')));
         self::assertSame(['name' => 'COM_JSM_ERROR_DONATION_NAME'], $this->refused(self::input(name: '   ')));
-        self::assertSame(['address' => 'COM_JSM_ERROR_DONATION_ADDRESS_LATIN'], $this->refused(self::input(address: '99 ถนนพุทธมณฑล')));
+        self::assertSame(['address' => 'COM_JSM_ERROR_DONATION_ADDRESS_CHARACTERS'], $this->refused(self::input(address: '99 🏠 Road')));
         self::assertSame(['address' => 'COM_JSM_ERROR_DONATION_ADDRESS'], $this->refused(self::input(address: "1\n2\n3\n4\n5\n6")));
         self::assertSame(['country' => 'COM_JSM_ERROR_DONATION_COUNTRY'], $this->refused(self::input(country: 'ZZ')));
         self::assertSame(['tax_id' => 'COM_JSM_ERROR_DONATION_TAX_ID'], $this->refused(self::input(taxId: '')));
